@@ -22,12 +22,15 @@ import { AppProvider } from "@contexts/AppContext";
 import { AuthProvider } from "@contexts/AuthContext";
 import { Toaster } from "sonner";
 import AppLayout from "@components/AppLayout";
+import { RequireAuth } from "@components/auth/RequireAuth";
 
 // ─── LAZY LOADED PAGE COMPONENTS ────────────────────────────────────────────
 const Index = lazy(() => import("@pages/Index"));
 const NotFound = lazy(() => import("@pages/NotFound"));
 const SurveyDashboard = lazy(() => import("@components/dashboard/SurveyDashboard"));
 const SurveyWizard = lazy(() => import("@components/strategic/SurveyWizard"));
+const OAuthConsent = lazy(() => import("@pages/OAuthConsent"));
+const ResetPassword = lazy(() => import("@pages/ResetPassword"));
 
 // ─── LOADING FALLBACK ───────────────────────────────────────────────────────
 const AppLoadingFallback = React.memo(() => (
@@ -145,6 +148,11 @@ const App: React.FC = () => (
                   <Route path="/survey-orientation.html" element={<Navigate to="/" replace />} />
                   <Route path="/validation-survey.html" element={<Navigate to="/validation-survey" replace />} />
                   <Route path="/survey-dashboard.html" element={<Navigate to="/dashboard" replace />} />
+
+                  {/* Authentication */}
+                  <Route path="/reset-password" element={<ResetPassword />} />
+                  {/* OAuth 2.1 consent screen for third-party apps (Supabase → Authentication → OAuth Server → Authorization Path) */}
+                  <Route path="/oauth/consent" element={<RequireAuth><OAuthConsent /></RequireAuth>} />
 
                   {/* Catch-all */}
                   <Route path="*" element={<NotFound />} />

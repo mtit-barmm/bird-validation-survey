@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // BIRD 2026–2035 · Supabase Client & Edge Function Service Layer
-// Primary Supabase project: cacimkjpkxflrtgspiay.supabase.co
+// Primary Supabase project: vlhhkrzvygabrcyuhoxd.supabase.co
 //
 // AUDIT FIX (2026-07-29):
 // - Removed duplicate function definitions (getAuthHeaders, getEdgeFunctionHeaders,
@@ -16,8 +16,12 @@
 
 import { createClient } from "@supabase/supabase-js";
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+const supabaseUrl = ((import.meta.env.VITE_SUPABASE_URL as string) || "").replace(/\/+$/, "");
+// Either public key works: the modern publishable key (sb_publishable_…) or the
+// legacy anon JWT. Both are browser-safe and protected by RLS.
+const supabaseKey =
+  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string) ||
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string);
 
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
@@ -27,6 +31,28 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
   },
 });
 
+// ── Supabase REST + Auth / OAuth 2.1 server endpoints ─────────────────────────
+// REST (PostgREST) is what supabase.from() calls. The OAuth entries are what
+// third-party apps use when this Supabase project acts as their OAuth 2.1 / OIDC
+// provider; the consent screen is /oauth/consent (src/pages/OAuthConsent.tsx).
+export const SUPABASE_ENDPOINTS = {
+  REST:            `${supabaseUrl}/rest/v1/`,
+  AUTH:            `${supabaseUrl}/auth/v1`,
+  OAUTH_AUTHORIZE: `${supabaseUrl}/auth/v1/oauth/authorize`,
+  OAUTH_TOKEN:     `${supabaseUrl}/auth/v1/oauth/token`,
+  JWKS:            `${supabaseUrl}/auth/v1/.well-known/jwks.json`,
+  OIDC_DISCOVERY:  `${supabaseUrl}/auth/v1/.well-known/openid-configuration`,
+} as const;
+
+// Origin used to build auth redirect URLs (Google, email confirmation, password
+// reset). Defaults to the origin the user is on; VITE_APP_URL forces a canonical
+// one. Every URL built from it must be listed in Supabase → Authentication →
+// URL Configuration → Redirect URLs.
+export const getAppUrl = (): string => {
+  const configured = (import.meta.env.VITE_APP_URL as string | undefined)?.trim();
+  return (configured || window.location.origin).replace(/\/+$/, "");
+};
+
 // ── Edge Function Endpoints ───────────────────────────────────────────────────
 const EDGE_BASE = `${supabaseUrl}/functions/v1`;
 
@@ -35,6 +61,7 @@ export const EDGE_FUNCTIONS = {
   SUBMIT_SURVEY:        `${EDGE_BASE}/survey-submit`,
   ANALYTICS:            `${EDGE_BASE}/survey-analytics`,
   AI_STRATEGY_ASSISTANT:`${EDGE_BASE}/ai-strategy-assistant`,
+  STRATEGIC_PLANNER_SYNC: `${EDGE_BASE}/strategic-planner-sync`,
 } as const;
 
 // ── Branding Assets (CDN) ─────────────────────────────────────────────────────
@@ -76,13 +103,14 @@ export function getAuthHeaders(token: string): Record<string, string> {
 }
 
 /**
- * Returns standard headers for Edge Function fetch() calls using the anon key.
- * Includes the anon key as Authorization bearer for Supabase auth context.
+ * Returns standard headers for public Edge Function fetch() calls.
+ * A publishable key (sb_publishable_…) is not a JWT, so it goes in `apikey` only;
+ * Supabase rejects it as a bearer token. The legacy anon key is a JWT and is sent in both.
  */
 export function getEdgeFunctionHeaders(): Record<string, string> {
   return {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${supabaseKey}`,
+    ...(supabaseKey?.startsWith("eyJ") ? { Authorization: `Bearer ${supabaseKey}` } : {}),
     apikey: supabaseKey,
   };
 }

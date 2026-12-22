@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { X, User, Mail, Building, Phone, Briefcase, Key, Save, Check, Eye, EyeOff } from 'lucide-react';
-import { useAuth } from '../../hooks/useAuth';
+import { useAuthContext as useAuth } from '@/contexts/AuthContext';
 
 interface UserProfileModalProps {
   isOpen: boolean;

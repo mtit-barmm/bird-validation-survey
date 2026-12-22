@@ -1,7 +1,7 @@
 # Deploying to Vercel
 
 The survey is a static Vite SPA. Vercel builds it from `main` and serves `dist/`.
-The backend stays on Supabase (`lydsisparsmvextskevw`); nothing runs as a Vercel Function.
+The backend stays on Supabase (`vlhhkrzvygabrcyuhoxd`); nothing runs as a Vercel Function.
 
 ## 1. Project settings
 
@@ -24,7 +24,7 @@ Set for **Production** and **Preview**. See `.env.example` for the full list.
 
 | Key | Required | Notes |
 |---|---|---|
-| `VITE_SUPABASE_URL` | yes | `https://lydsisparsmvextskevw.supabase.co` |
+| `VITE_SUPABASE_URL` | yes | `https://vlhhkrzvygabrcyuhoxd.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | yes | anon / publishable key (public by design; RLS protects data) |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | yes | same value; read by `src/lib/supabase/client.ts` |
 | `VITE_CANONICAL_DOMAIN` | yes | production origin, no trailing slash; fills `<link rel="canonical">` and `og:url` |

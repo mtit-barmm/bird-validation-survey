@@ -56,7 +56,7 @@ const CRON_CONFIG = {
   retryDelayMs: parseInt(process.env.CRON_RETRY_DELAY_MS, 10) || 5000,
 
   /** Supabase project URL */
-  supabaseUrl: process.env.SUPABASE_URL || 'https://lydsisparsmvextskevw.supabase.co',
+  supabaseUrl: process.env.SUPABASE_URL || 'https://vlhhkrzvygabrcyuhoxd.supabase.co',
 
   /** Supabase anonymous/public API key */
   supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',

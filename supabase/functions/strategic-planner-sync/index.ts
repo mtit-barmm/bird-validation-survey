@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // BIRD 2026–2035 · strategic-planner-sync Edge Function v2.2
-// Supabase Edge Runtime (Deno) — hosted on rgvteytgkugdqdodedxq project
-// Data target: lydsisparsmvextskevw.supabase.co (via ANON key + RLS)
+// Supabase Edge Runtime (Deno) — hosted on vlhhkrzvygabrcyuhoxd project
+// Data target: vlhhkrzvygabrcyuhoxd.supabase.co (via ANON key + RLS)
 //
 // FIXES vs v2.1:
 //   • strategic_planner_state table now exists (created in migration 001)
@@ -14,35 +14,13 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const ALLOWED_ORIGINS = [
-  'http://localhost:5173', 'http://localhost:8080',
-  'https://bird-validation-survey.bolt.host', 'https://asilvainnovations.com',
-  // Deployment-specific origins (e.g. the Vercel production domain), comma-separated,
-  // set as a Supabase Edge Function secret: EXTRA_ALLOWED_ORIGINS=https://a.example,https://b.example
-  ...(Deno.env.get('EXTRA_ALLOWED_ORIGINS') ?? '')
-    .split(',')
-    .map((o) => o.trim().replace(/\/$/, ''))
-    .filter(Boolean),
-];
-function isAllowedOrigin(origin: string | null): boolean {
-  if (!origin) return false;
-  if (ALLOWED_ORIGINS.includes(origin)) return true;
-  try {
-    return new URL(origin).hostname.endsWith('.webcontainer-api.io');
-  } catch {
-    return false;
-  }
-}
-function buildCors(origin: string | null): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Access-Control-Allow-Headers': 'authorization, content-type, x-client-info, apikey',
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'X-Content-Type-Options': 'nosniff',
-    'X-Frame-Options': 'DENY',
-  };
-  if (isAllowedOrigin(origin)) headers['Access-Control-Allow-Origin'] = origin as string;
-  return headers;
-}
+const CORS = {
+  'Access-Control-Allow-Origin':  '*',
+  'Access-Control-Allow-Headers': 'authorization, content-type, x-client-info, apikey',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+  'X-Content-Type-Options':       'nosniff',
+  'X-Frame-Options':              'DENY',
+} as const;
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024; // 10 MB hard cap
 
@@ -52,36 +30,40 @@ async function sha256(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
 }
 
-// json/err are defined inside Deno.serve below, where the per-request origin
-// is available for buildCors().
+const json = (data: unknown, status = 200, extra: Record<string,string> = {}) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...CORS, ...extra },
+  });
+
+const err = (error: string, status = 400, code = 'BAD_REQUEST') =>
+  json({ success: false, error, code }, status);
 
 Deno.serve(async (req: Request) => {
-  const cors = buildCors(req.headers.get('Origin'));
-  const json = (data: unknown, status = 200, extra: Record<string,string> = {}) =>
-    new Response(JSON.stringify(data), {
-      status,
-      headers: { 'Content-Type': 'application/json', ...cors, ...extra },
-    });
-  const err = (error: string, status = 400, code = 'BAD_REQUEST') =>
-    json({ success: false, error, code }, status);
-
-  if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+  if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
   if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE')
     return err('Method not allowed', 405, 'METHOD_NOT_ALLOWED');
 
   try {
     // ── Auth ───────────────────────────────────────────────────────────────────
+    const authHeader = req.headers.get('Authorization') ?? '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token)
+      return err('Unauthorized — valid JWT required', 401, 'UNAUTHORIZED');
+
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } },
+      { global: { headers: { Authorization: authHeader } } },
     );
 
-    const { data: { session }, error: sessionErr } = await supabase.auth.getSession();
-    if (sessionErr || !session?.user)
+    // getSession() only reads local storage, which an Edge Function does not have,
+    // so the caller's token has to be passed to getUser() to be verified.
+    const { data: { user }, error: userErr } = await supabase.auth.getUser(token);
+    if (userErr || !user)
       return err('Unauthorized — valid JWT required', 401, 'UNAUTHORIZED');
 
-    const userId = session.user.id;
+    const userId = user.id;
 
     switch (req.method) {
       case 'GET':    return await handleGet(supabase, userId, req);
@@ -111,7 +93,7 @@ async function handleGet(supabase: ReturnType<typeof createClient>, userId: stri
   if (data?.state) {
     // ETag caching — return 304 if client already has this version
     const etag = `"${data.checksum ?? data.version}"`;
-    if (clientEtag === etag) return new Response(null, { status: 304, headers: cors });
+    if (clientEtag === etag) return new Response(null, { status: 304, headers: CORS });
 
     return json(
       { ...data.state, _meta: { version: data.version, updatedAt: data.updated_at } },
@@ -130,7 +112,9 @@ async function handleGet(supabase: ReturnType<typeof createClient>, userId: stri
 
   if (plansErr) throw plansErr;
 
-  return json({ plans: plans ?? [], currentPlanId: plans?.[0]?.id ?? null });
+  // `data` holds the plan exactly as the app sent it (see CASE 2 below)
+  const appPlans = (plans ?? []).map((row) => row.data ?? row);
+  return json({ plans: appPlans, currentPlanId: appPlans[0]?.id ?? null });
 }
 
 // ── POST: save full state OR single plan ───────────────────────────────────────
@@ -191,12 +175,9 @@ async function handlePost(supabase: ReturnType<typeof createClient>, userId: str
         id:                  p.id,
         user_id:             userId,
         name:                p.name,
-        organization:        p.organization,
-        vision:              p.vision,
-        mission:             p.mission,
-        strategic_intent:    p.strategicIntent,
-        planning_period_start: p.planningPeriodStart,
-        planning_period_end:   p.planningPeriodEnd,
+        // organization, vision, mission, strategicIntent and the planning period
+        // have no columns of their own, so the whole plan is kept in `data`
+        data:                p,
         status:              p.status ?? 'draft',
         swot_items:          p.swotItems     ?? [],
         strategic_options:   p.strategicOptions ?? [],

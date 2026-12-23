@@ -31,6 +31,7 @@ import {
   Layers, MapPin, RefreshCw, ShieldCheck, Target, TrendingUp, Users, Wallet,
 } from "lucide-react";
 import { EDGE_FUNCTIONS, getEdgeFunctionHeaders } from "@/lib/supabase";
+import { BIRD_SITES } from "@/lib/bird-urls";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Wire contract
@@ -663,6 +664,11 @@ export const SurveyDashboard: React.FC = () => {
             <AlertTriangle className="w-10 h-10 mx-auto text-rose-500" />
             <h2 className="mt-3 font-bold text-lg">Analytics unavailable</h2>
             <p className="text-sm text-[#64748b] mt-2">{error}</p>
+            <p className="text-sm mt-3">
+              <a href={BIRD_SITES.surveyDashboard.url} className="font-semibold text-[#1B4D3E] underline underline-offset-2">
+                See the published August 2026 results
+              </a>
+            </p>
             <button
               onClick={() => void fetchData(true)}
               className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1B4D3E] text-white text-sm font-semibold"
@@ -772,6 +778,15 @@ export const SurveyDashboard: React.FC = () => {
             </button>
           </div>
         </header>
+
+        {/* The August 2026 round is closed and published; this page only counts responses in the current database. */}
+        <p className="rounded-lg border border-[#C9A84C]/40 bg-white/70 dark:bg-[#022c22]/70 px-4 py-3 text-sm text-[#022c22] dark:text-[#ecfdf5]">
+          Looking for the results of the August 2026 survey (76 responses)?{" "}
+          <a href={BIRD_SITES.surveyDashboard.url} className="font-semibold underline underline-offset-2">
+            See the published results
+          </a>
+          .{totalResponses === 0 && " This page shows new responses only, and there are none yet."}
+        </p>
 
         {error && (
           <InfoNotice tone="warn">

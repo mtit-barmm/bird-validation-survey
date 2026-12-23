@@ -18,7 +18,7 @@
  * returning visitors. See that script's header comment for the full history.
  */
 
-const CACHE_VERSION = 'bird-survey-1797977863198-eezlkp';  // auto-generated at build time — do not hand-edit, see scripts/generate-service-worker-version.mjs
+const CACHE_VERSION = 'bird-survey-1798032495714-hkzqrc';  // auto-generated at build time — do not hand-edit, see scripts/generate-service-worker-version.mjs
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const IMAGE_CACHE = `${CACHE_VERSION}-images`;
 const API_CACHE = `${CACHE_VERSION}-api`;
@@ -35,6 +35,7 @@ const NETWORK_ONLY = [
   /\/auth\/v1\//,
   /\/rest\/v1\/auth/,
   /supabase\.co\/auth/,
+  /\/_vercel\//, // Web Analytics script and events
 ];
 
 // API patterns — network-first with cache fallback

@@ -635,8 +635,8 @@ export const BIRD_SITES = {
   },
   surveyDashboard: {
     title: "Validation Survey Dashboard",
-    url: "https://bird-survey-dashboard.asilvainnovations.com",
-    description: "Real-time survey analytics and response visualization dashboard.",
+    url: "https://bird2026-2035.mtit-barmm.com/survey-dashboard",
+    description: "Final results of the August 2026 validation survey.",
   },
   surveyBriefing: {
     title: "Survey Briefing",

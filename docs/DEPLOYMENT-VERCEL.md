@@ -52,7 +52,7 @@ allowed; add one explicitly if you need to test a submission on a preview.
 - **Routing:** extensionless paths fall back to `index.html` (React Router). Paths with a file
   extension and anything under `/assets/` are never rewritten, so a missing hashed bundle returns
   404 instead of HTML (which the service worker would otherwise cache as JS).
-- **Legacy URLs:** `/survey-dashboard(.html)` → `/dashboard`, `/validation-survey.html` →
+- **Legacy URLs:** `/survey-dashboard(.html)` → the published results on the BIRD site, `/validation-survey.html` →
   `/validation-survey`, `/survey-orientation(.html)` → `/` (308). Static pages `/user-manual`,
   `/resources`, `/privacy-policy`, `/cookie-policy` map to their `.html` files.
 - **Caching:** `/assets/*` immutable for 1 year; `service-worker.js` always revalidated;
@@ -68,7 +68,7 @@ allowed; add one explicitly if you need to test a submission on a preview.
 ```bash
 curl -sI https://<domain>/ | grep -iE 'strict-transport|x-frame|content-security'
 curl -sI https://<domain>/assets/does-not-exist.js   # expect 404
-curl -sI https://<domain>/survey-dashboard           # expect 308 → /dashboard
+curl -sI https://<domain>/survey-dashboard           # expect 307 → bird2026-2035.mtit-barmm.com/survey-dashboard
 ```
 
 Then submit one test response and confirm it lands in Supabase (no CORS error in the console).

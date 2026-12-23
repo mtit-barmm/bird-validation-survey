@@ -288,7 +288,7 @@ A: No. Once the final "Submit Survey" button is clicked, the record is finalized
 * **Technical Support:** `bird-team@asilvainnovations.com`
 * **BOI-MTIT BARMM:** Cotabato City, Philippines
 * **Survey Portal:** `https://bird-survey.asilvainnovations.com`
-* **Live Dashboard:** `https://bird-survey-dashboard.asilvainnovations.com`
+* **Published results:** `https://bird2026-2035.mtit-barmm.com/survey-dashboard`
 
 ---
 *Document Version: 2.2 | Updated: 2026-07-29 | Prepared for BOI-MTIT, BARMM*

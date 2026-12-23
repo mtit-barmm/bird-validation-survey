@@ -6,7 +6,7 @@
 
 [![React 18](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-5.x-646CFF?logo=vite)](https://vitejs.dev/)
+[![Vite](https://img.shields.io/badge/Vite-6.x-646CFF?logo=vite)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.x-06B6D4?logo=tailwindcss)](https://tailwindcss.com/)
 [![Supabase](https://img.shields.io/badge/Supabase-Backend-3ECF8E?logo=supabase)](https://supabase.com/)
 [![License](https://img.shields.io/badge/License-MIT-022c22)](LICENSE)
@@ -23,9 +23,21 @@
 
 ## Overview
 
-This repository contains the **standalone BIRD Validation Survey** — separated from the main [BIRD 2026–2035 platform](https://github.com/asilvainnovations/BIRD-2026-2035) so it can be deployed, iterated, and analyzed independently.
+This repository contains the **standalone BIRD Validation Survey** — separated from the main [BIRD 2026–2035 platform](https://github.com/mtit-barmm/bird-2035) so it can be deployed, iterated, and analyzed independently.
 
 The survey validates the Bangsamoro Economic and Investment Ecosystem (BEIE) Framework with stakeholders across government, private sector, academe, civil society, and development partners. Responses feed the MEL Dashboard and the investment planning pipeline on the main platform.
+
+Live at **[bird-validation-survey.mtit-barmm.com](https://bird-validation-survey.mtit-barmm.com)**.
+
+### The BIRD Assistant
+
+The button at the bottom right, and **Ask the BIRD Assistant** in the help panel, open the same assistant as the main platform. It greets the respondent, offers questions to press, and explains the survey and BIRD in plain words.
+
+- It answers first from local BIRD data (`src/data/bird/corpus.json`), inside the browser.
+- Only a question that the local data cannot answer goes to the `ai-strategy-assistant` Edge Function. The window says so, and labels that answer.
+- It explains terms. It does not suggest how to answer the survey.
+
+The assistant is maintained in [bird-2035](https://github.com/mtit-barmm/bird-2035/blob/main/DEVELOPER_DOCs.md#7-the-bird-assistant) and copied here. Change it there first, then copy `src/bird-assistant.ts`, `src/lib/localKnowledgeEngine.ts`, `src/lib/birdCorpus.ts`, `src/lib/formulas.ts`, `src/data/bird/corpus.json`, `ChatText.tsx`, `FloatingAIAssistant.tsx` and the Edge Function.
 
 ### The 16 Sections
 
@@ -54,10 +66,12 @@ The survey validates the Bangsamoro Economic and Investment Ecosystem (BEIE) Fra
 
 | Layer | Technology |
 |-------|-----------|
-| Frontend | React 18 · TypeScript · Vite 5 · Tailwind CSS 3 |
+| Frontend | React 18 · TypeScript · Vite 6 · Tailwind CSS 3 |
 | Validation | Zod (pilot mode: all fields optional except consent) |
 | Backend | Supabase (Auth + Postgres + Edge Functions) |
 | Deployment | Vercel (static build, `dist/`) |
+| Assistant | Local knowledge engine, with an online function as support |
+| Analytics | Google Tag Manager `GTM-N4JV36H6` |
 | Toasts | sonner |
 | Monitoring | Sentry (optional, via `VITE_SENTRY_DSN`) |
 
@@ -74,15 +88,14 @@ bird-validation-survey/
 ├── tailwind.config.ts
 ├── public/
 │   ├── manifest.json                 # PWA manifest (survey branding)
-│   ├── validation-survey.html        # Static standalone survey variant
-│   ├── survey-orientation.html       # Respondent briefing page
-│   ├── survey-dashboard.html         # Live results dashboard (reads stats view)
+│   ├── user-manual.html              # Guide to the survey and the platform
 │   ├── resources.html                # Documents & references hub
 │   ├── privacy-policy.html           # DPA 2012 privacy notice
 │   └── cookie-policy.html
 ├── src/
 │   ├── main.tsx                      # Entry (optional Sentry init)
-│   ├── App.tsx                       # Routes: / → survey
+│   ├── bird-assistant.ts             # BIRD Assistant for user-manual.html → /bird-assistant.js
+│   ├── App.tsx                       # Routes: / orientation, /validation-survey, /dashboard
 │   ├── index.css
 │   ├── components/
 │   │   ├── AppLayout.tsx             # Survey shell (header/wizard/footer)
@@ -90,22 +103,27 @@ bird-validation-survey/
 │   │   ├── auth/                     # AuthModal, UserProfileModal (optional sign-in)
 │   │   ├── branding/                 # StratLogo, PlatformBadge
 │   │   └── strategic/
+│   │       ├── FloatingAIAssistant.tsx  # BIRD Assistant chat window
 │   │       ├── SurveyWizard.tsx      # 16-step wizard orchestrator
 │   │       └── Section0…15_*.tsx     # One component per survey section
 │   ├── contexts/AppContext.tsx
 │   ├── hooks/useAuth.ts              # Supabase auth (anonymous-friendly)
 │   └── lib/
-│       ├── api.ts                    # Submission client (+ offline queue)
+│       ├── api.ts                    # Submission client
 │       ├── survey-schema.ts          # Zod schema — 260+ optional fields
+│       ├── localKnowledgeEngine.ts   # BIRD Assistant: rules and exact answers
+│       ├── birdCorpus.ts             # BIRD Assistant: search over corpus.json
 │       ├── formulas.ts               # BIRD scoring (RI / Risk / VI)
 │       ├── supabase.ts               # Client + edge function endpoints
 │       └── utils.ts
 └── supabase/
     ├── functions/
     │   ├── survey-submit/            # Stores submissions (service role)
+    │   ├── survey-analytics/         # Figures for the live dashboard
+    │   ├── ai-strategy-assistant/    # Online half of the BIRD Assistant
+    │   ├── strategic-planner-sync/   # Shared with bird-2035
     │   └── email-notifications/      # Welcome/notification emails
     └── migrations/
-        └── 20260716000000_survey_responses.sql
 ```
 
 ---
@@ -116,7 +134,7 @@ bird-validation-survey/
 SurveyWizard (React)
       │  Partial<SurveySchemaType> (all 16 sections)
       ▼
-src/lib/api.ts ──offline?──► localStorage queue (auto-flush on reconnect)
+src/lib/api.ts          (the draft stays in localStorage until it is sent)
       │
       ▼ POST (Bearer token optional)
 survey-submit Edge Function
@@ -125,7 +143,7 @@ survey-submit Edge Function
 survey_responses table (RLS)
       │
       ▼ PII-stripped view (survey_response_stats)
-survey-dashboard.html (live analytics, anon-safe)
+/dashboard (live analytics, anon-safe)
 ```
 
 - **Consent is the only required field** (pilot mode). All other fields are optional.
@@ -140,7 +158,7 @@ survey-dashboard.html (live analytics, anon-safe)
 # 1. Install
 npm install
 
-# 2. Run dev server (http://localhost:8080)
+# 2. Run dev server (http://localhost:3000)
 npm run dev
 
 # 3. Production build
@@ -152,37 +170,31 @@ npm run lint        # eslint
 npm run preview     # serve the production build
 ```
 
-### Environment Variables (optional — fallbacks are baked in)
+### Environment Variables
 
 | Variable | Purpose |
 |----------|---------|
-| `VITE_SUPABASE_URL` | Supabase project URL |
-| `VITE_SUPABASE_ANON_KEY` | Supabase anon (public) key |
+| `VITE_SUPABASE_URL` | Supabase project URL (required) |
+| `VITE_SUPABASE_ANON_KEY` | Supabase anon or publishable key (required) |
 | `VITE_SENTRY_DSN` | Enable Sentry monitoring when set |
 
-### Backend Setup (one time)
+### Backend
 
-```bash
-# Apply the database migration
-supabase db push
-
-# Deploy the edge functions
-supabase functions deploy survey-submit
-supabase functions deploy email-notifications
-```
+Merging a change to `supabase/functions/`, or a new timestamped migration, into `main` deploys it through `.github/workflows/upload-release-asset.yml`. That needs the GitHub secrets `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD`. The online half of the assistant also needs `ANTHROPIC_API_KEY` in Supabase. Do not use `supabase db push`: both apps share one project, and its history differs from the older files.
 
 ---
 
 ## Deployment (Vercel)
 
-`vercel.json` is preconfigured: `npm install` → `npm run build` → serves `dist/`, with SPA rewrites and a Content-Security-Policy for the static survey page. The `public/*.html` companion pages (orientation, dashboard, policies) deploy alongside the React app automatically.
+`vercel.json` is preconfigured: `npm install` → `npm run build` → serves `dist/`, with SPA rewrites and security headers. The pages in `public/` deploy with the app. See [docs/DEPLOYMENT-VERCEL.md](docs/DEPLOYMENT-VERCEL.md).
 
 ---
 
 ## Related
 
-- **Main platform**: [BIRD-2026-2035](https://github.com/asilvainnovations/BIRD-2026-2035) — Strat Planner Pro engine, MEL Dashboard, AI strategist
+- **Main platform**: [BIRD-2026-2035](https://github.com/mtit-barmm/bird-2035) — Strat Planner Pro engine, MEL Dashboard, BIRD Assistant
 - **Survey guide**: [SURVEY_GUIDE.md](SURVEY_GUIDE.md) — question architecture & methodology
+- **Developer documentation**: [DEVELOPER_DOCs.md](https://github.com/mtit-barmm/bird-2035/blob/main/DEVELOPER_DOCs.md) — architecture of both apps
 - **User manual**: [USER_MANUAL.md](USER_MANUAL.md) — respondent & administrator guide
 
 ## License

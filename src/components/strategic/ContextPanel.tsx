@@ -14,7 +14,8 @@ import {
   getImagesForSection, getVideosForSection,
   type BIRDImage, type BIRDVideo, type BIRDSite,
 } from "@/lib/bird-urls";
-import FloatingAIAssistant from "./FloatingAIAssistant";
+import { AssistantPanel } from "./FloatingAIAssistant";
+import { askBirdOnline } from "@/lib/supabase";
 
 // ── Category color map ───────────────────────────────────────────────────────
 const CATEGORY_STYLES: Record<string, { bg: string; text: string; border: string }> = {
@@ -220,7 +221,7 @@ export const ContextPanel: React.FC<ContextPanelProps> = ({
           onClick={() => setAiAssistantOpen(true)}
         >
           <Sparkles className="w-3 h-3 mr-1" />
-          Ask BIRD AI
+          Ask the BIRD Assistant
         </Button>
       </div>
 
@@ -270,22 +271,14 @@ export const ContextPanel: React.FC<ContextPanelProps> = ({
         </TabsContent>
       </Tabs>
 
-      {/* Floating AI Assistant Dialog */}
+      {/* BIRD Assistant dialog. The panel has its own close button, so the default one is hidden. */}
       <Dialog open={aiAssistantOpen} onOpenChange={setAiAssistantOpen}>
-        <DialogContent className="max-w-4xl h-[80vh] bg-[#022c22] border-[#C9A84C]/30 p-0">
-          <DialogHeader className="px-6 py-4 border-b border-[#C9A84C]/20">
-            <DialogTitle className="text-[#C9A84C] font-serif flex items-center gap-2">
-              <Sparkles className="w-5 h-5" />
-              BIRD AI Strategy Assistant
-            </DialogTitle>
-          </DialogHeader>
-          <div className="flex-1 overflow-hidden">
-            <FloatingAIAssistant
-              plan={null}
-              activeView={sectionId || "survey"}
-              compact={false}
-            />
-          </div>
+        <DialogContent
+          aria-describedby={undefined}
+          className="flex h-[min(720px,85dvh)] max-w-2xl gap-0 overflow-hidden border-[#C9A84C]/30 bg-[#011a12] p-0 [&>button:last-child]:hidden"
+        >
+          <DialogTitle className="sr-only">BIRD Assistant</DialogTitle>
+          <AssistantPanel app="survey" askOnline={askBirdOnline} onClose={() => setAiAssistantOpen(false)} className="w-full" />
         </DialogContent>
       </Dialog>
     </div>

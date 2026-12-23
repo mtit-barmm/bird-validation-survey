@@ -37,7 +37,7 @@ The button at the bottom right, and **Ask the BIRD Assistant** in the help panel
 - Only a question that the local data cannot answer goes to the `ai-strategy-assistant` Edge Function. The window says so, and labels that answer.
 - It explains terms. It does not suggest how to answer the survey.
 
-The assistant is maintained in [bird-2035](https://github.com/mtit-barmm/bird-2035/blob/main/DEVELOPER_DOCs.md#7-the-bird-assistant) and copied here. Change it there first, then copy `src/bird-assistant.ts`, `src/lib/localKnowledgeEngine.ts`, `src/lib/birdCorpus.ts`, `src/lib/formulas.ts`, `src/data/bird/corpus.json`, `ChatText.tsx`, `FloatingAIAssistant.tsx` and the Edge Function.
+The assistant is maintained in [bird-2035](https://github.com/mtit-barmm/bird-2035/blob/main/DEVELOPER_DOCs.md#7-the-bird-assistant) and copied here. Change it there first, then copy `src/bird-assistant.ts`, `src/lib/localKnowledgeEngine.ts`, `src/lib/dataGuide.ts`, `src/lib/kpiPlaces.ts`, `src/lib/birdKpis.ts`, `src/lib/birdCorpus.ts`, `src/lib/formulas.ts`, `src/data/bird/corpus.json`, `ChatText.tsx`, `FloatingAIAssistant.tsx` and the Edge Function. The chat window of the static pages is `public/assistant-chat.js`, a copy of `public/assets/assistant-chat.js` there.
 
 ### The 16 Sections
 
@@ -94,7 +94,7 @@ bird-validation-survey/
 │   └── cookie-policy.html
 ├── src/
 │   ├── main.tsx                      # Entry (optional Sentry init)
-│   ├── bird-assistant.ts             # BIRD Assistant for user-manual.html → /bird-assistant.js
+│   ├── bird-assistant.ts             # BIRD Assistant for the static pages → /bird-assistant.js
 │   ├── App.tsx                       # Routes: / orientation, /validation-survey, /dashboard
 │   ├── index.css
 │   ├── components/
@@ -112,6 +112,9 @@ bird-validation-survey/
 │       ├── api.ts                    # Submission client
 │       ├── survey-schema.ts          # Zod schema — 260+ optional fields
 │       ├── localKnowledgeEngine.ts   # BIRD Assistant: rules and exact answers
+│       ├── dataGuide.ts              # BIRD Assistant: what the data means and where it is
+│       ├── kpiPlaces.ts              # BIRD Assistant: any KPI for any place
+│       ├── birdKpis.ts               # BIRD Assistant: KPI names and number formats
 │       ├── birdCorpus.ts             # BIRD Assistant: search over corpus.json
 │       ├── formulas.ts               # BIRD scoring (RI / Risk / VI)
 │       ├── supabase.ts               # Client + edge function endpoints

@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { submitSurvey } from "@/lib/api";
+import { BIRD_SITES } from "@/lib/bird-urls";
 import { surveySchema, type SurveySchemaType } from "@/lib/survey-schema";
 import { FIELD_METADATA, type MissingField } from "@/lib/requiredFields";
 import { Toaster, toast } from "sonner";
@@ -985,10 +986,12 @@ const SurveyWizard: React.FC = () => {
               <span className="text-xs text-[#022c22] dark:text-[#ecfdf5]">Step {step + 1} of {totalSteps}</span>
             </div>
             <a 
-              href="/dashboard" 
+              href={BIRD_SITES.surveyDashboard.url}
+              target="_blank"
+              rel="noopener noreferrer"
               className="text-xs font-semibold text-[#1B4D3E] dark:text-[#C9A84C] hover:text-[#C9A84C] dark:hover:text-[#E8C560] flex items-center gap-1 transition-colors"
             >
-              <BarChart3 className="w-3.5 h-3.5" /> Live Dashboard
+              <BarChart3 className="w-3.5 h-3.5" /> Survey Results
             </a>
           </div>
           <div className="h-1.5 bg-[#C9A84C]/10 rounded-full overflow-hidden">

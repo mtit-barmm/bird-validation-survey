@@ -68,7 +68,7 @@ type NavLink =
 
 const NAV_LINKS: NavLink[] = [
   { label: 'Orientation', kind: 'step', step: 0 },
-  { label: 'Live Dashboard', kind: 'internal', href: '/dashboard' },
+  { label: 'Survey Results', kind: 'external', href: BIRD_SITES.surveyDashboard.url },
   { label: 'Resources', kind: 'external', href: BIRD_SITES.resources.url },
   { label: 'Privacy', kind: 'static', href: '/privacy-policy.html' },
 ];

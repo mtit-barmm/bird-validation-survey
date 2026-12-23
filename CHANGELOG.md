@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## Unreleased (2026-12-23)
+
+- **Survey results:** `/survey-dashboard` and the "Survey Results" links now open the published results of the August 2026 round (n = 76) on the BIRD site. `/dashboard` still shows new responses in the current database, and says so when there are none.
+- **Vercel Web Analytics:** added to the app (`src/App.tsx`) and the static pages (`public/analytics.js`). Addresses are cleaned of queries, hashes and share links first. The privacy and cookie policies say so.
+
+---
+
 ## v3.0.0 — Standalone Survey Extraction & Repository Cleanup (2026-07-16)
 **Developer:** ASilva Innovations for BOI-MTIT, BARMM
 

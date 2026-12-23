@@ -6,8 +6,8 @@
   "outputDirectory": "dist",
   "trailingSlash": false,
   "redirects": [
-    { "source": "/survey-dashboard", "destination": "/dashboard", "permanent": true },
-    { "source": "/survey-dashboard.html", "destination": "/dashboard", "permanent": true },
+    { "source": "/survey-dashboard", "destination": "https://bird2026-2035.mtit-barmm.com/survey-dashboard", "permanent": false },
+    { "source": "/survey-dashboard.html", "destination": "https://bird2026-2035.mtit-barmm.com/survey-dashboard", "permanent": false },
     { "source": "/validation-survey.html", "destination": "/validation-survey", "permanent": true },
     { "source": "/survey-orientation", "destination": "/", "permanent": true },
     { "source": "/survey-orientation.html", "destination": "/", "permanent": true }

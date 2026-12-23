@@ -46,9 +46,9 @@
       "icons": [{ "src": "https://lydsisparsmvextskevw.supabase.co/storage/v1/object/public/bird-images/MTIT%20Logo.png", "sizes": "96x96", "type": "image/png" }]
     },
     {
-      "name": "Live Survey Dashboard",
-      "short_name": "Dashboard",
-      "description": "Live survey results dashboard with analytics",
+      "name": "Survey Results",
+      "short_name": "Results",
+      "description": "Final results of the BIRD validation survey",
       "url": "/survey-dashboard.html",
       "icons": [{ "src": "https://lydsisparsmvextskevw.supabase.co/storage/v1/object/public/bird-images/MTIT%20Logo.png", "sizes": "96x96", "type": "image/png" }]
     },

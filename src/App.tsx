@@ -17,6 +17,8 @@
 import React, { lazy, Suspense } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Analytics } from "@vercel/analytics/react";
+import { cleanAnalyticsEvent } from "@/lib/analytics";
 import { ThemeProvider } from "@components/theme-provider";
 import { AppProvider } from "@contexts/AppContext";
 import { AuthProvider } from "@contexts/AuthContext";
@@ -147,7 +149,7 @@ const App: React.FC = () => (
                   <Route path="/survey-orientation" element={<Navigate to="/" replace />} />
                   <Route path="/survey-orientation.html" element={<Navigate to="/" replace />} />
                   <Route path="/validation-survey.html" element={<Navigate to="/validation-survey" replace />} />
-                  <Route path="/survey-dashboard.html" element={<Navigate to="/dashboard" replace />} />
+                  <Route path="/survey-dashboard.html" element={<Navigate to="/dashboard" replace />} /> {/* vercel.json sends this to the published results first */}
 
                   {/* Authentication */}
                   <Route path="/reset-password" element={<ResetPassword />} />
@@ -159,6 +161,7 @@ const App: React.FC = () => (
                 </Routes>
               </Suspense>
             </AppLayout>
+            <Analytics beforeSend={cleanAnalyticsEvent} />
           </AppProvider>
         </AuthProvider>
       </ThemeProvider>

@@ -573,12 +573,21 @@ function kpiAnswer(k: KpiRecord, d: BirdData, q: string): AssistantReply {
   ]);
 }
 
-const HEADLINE = ['BIRD-001', 'BIRD-002', 'BIRD-006', 'BIRD-007', 'BIRD-008', 'BIRD-003', 'BIRD-026', 'BIRD-018'];
+/** Main targets that support the eight key indicators. */
+const SUPPORTING = ['BIRD-002', 'BIRD-007', 'BIRD-008', 'BIRD-026', 'BIRD-025', 'BIRD-018'];
 function headlineTargets(d: BirdData, years: string[]): AssistantReply {
-  const y = years.find((x) => x !== '2035');
-  const rows = HEADLINE.map((id) => d.kpis.find((k) => k.id === id)!).map((k) =>
+  const { intro, note, items } = d.keyIndicators;
+  const y = years.find((x) => x !== '2035' && +x > 2025);
+  const byId = (id: string) => d.kpis.find((k) => k.id === id)!;
+  const eight = items.map((i) => {
+    const k = byId(i.id);
+    const now = i.reading ? `${i.reading} (${[i.when, i.proxy].filter(Boolean).join('. ')})` : 'not yet measured';
+    const goal = k.years ? `${y ? `${kpiValue(k.years[y], k.unit)} by ${y}, ` : ''}${lower(k.targetText!)} by 2035` : 'to be established';
+    return `**${plainName(k)}:** ${k.plain} Latest: ${lower(now)}. Target: ${goal}.`;
+  });
+  const rows = SUPPORTING.map(byId).map((k) =>
     `| ${plainName(k)} | ${k.baselineText} | ${kpiValue(k.years![y ?? '2030'], k.unit)} | ${k.targetText} |`);
-  return REPLY(`These are the main BIRD targets:\n\n| Measure | Start | ${y ?? '2030'} | 2035 |\n|---|---|---|---|\n${rows.join('\n')}\n\nThe yearly figures are planning values, not results. Source: ${KPI_LINK} (58 KPIs)`,
+  return REPLY(`BIRD has **eight key indicators**. ${intro}\n\n${list(eight)}\n\n${note}\n\n**Other main targets**\n\n| Measure | Start | ${y ?? '2030'} | 2035 |\n|---|---|---|---|\n${rows.join('\n')}\n\nThe yearly figures are planning values, not results. Source: [Executive Dashboard](/dashboard.html#dashboard-executive) and ${KPI_LINK} (58 KPIs)`,
     ['How fast must the economy grow to reach ₱550B?', 'What is the target for Islamic banking?', 'What happens in Phase 1?']);
 }
 
@@ -1135,7 +1144,7 @@ function lookUp(corpus: Corpus, q: string): AssistantReply | null {
   if (has(/\b(?:balanced )?scorecard\b|\bperspectives?\b|\bbsc\b/i) || (has(/\bobjectives?\b/i) && PERSPECTIVES.some(([re]) => re.test(q)))) return scorecard(d, q, factText);
   const maths = roadmapMaths(d, q, factText);
   if (maths) return maths;
-  if (has(/\b(?:main|key|headline|top|all|pareto|bird(?:'s)?|roadmap) (?:\w+ )?(?:targets?|goals?|kpis?|indicators?)\b|\b(?:targets|goals) (?:for|by) 20\d\d\b/i) && !KPI_NAMES.some(([re]) => re.test(q))) return headlineTargets(d, yearsIn(q));
+  if (has(/\b(?:main|key|headline|top|all|eight|bird(?:'s)?|roadmap) (?:\w+ )?(?:targets?|goals?|kpis?|indicators?)\b|\b(?:targets|goals) (?:for|by) 20\d\d\b/i) && !KPI_NAMES.some(([re]) => re.test(q))) return headlineTargets(d, yearsIn(q));
   const place = provinceAnswer(corpus, q) ?? (why ? null : siteAnswer(d, q));
   if (place) return place;
   if (!why && !provincesIn(q).length) {

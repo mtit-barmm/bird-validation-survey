@@ -320,7 +320,7 @@ function kpiLists(d: BirdData, q: string): Reply | null {
   const cluster = [...new Set(d.kpis.map((k) => k.cluster))].find((c) => new RegExp(`\\b${c.replace(/s$/, '')}s?\\b`, 'i').test(q));
   if (cluster) return show(`These KPIs belong to ${cluster}:`, d.kpis.filter((k) => k.cluster === cluster));
   if (/\bhow many\b/i.test(q) && tokens(q).length <= 3) return registryAnswer(d);
-  if (/\b(?:all|every|complete|full|58)\b/i.test(q) && !/\b(?:main|key|headline)\b/i.test(q)) {
+  if (/\b(?:all|every|complete|full|58)\b/i.test(q) && !/\b(?:main|key|headline|eight)\b/i.test(q)) {
     return reply(`BIRD has ${d.kpis.length} KPIs. This is the full list by scorecard side:\n\n${ORDER.slice().reverse().map((p) => `**${p.replace('&', 'and')}**\n${list(d.kpis.filter((k) => k.perspective === p).map((k) => `${plainName(k)} (${k.id})`))}`).join('\n\n')}\n\nBaselines and targets are in the ${KPI_LINK}.`,
       ['What are the main targets for 2035?', 'Which KPIs should go down?', 'Which KPIs have no target yet?']);
   }
@@ -342,13 +342,22 @@ const boardIn = (d: BirdData, q: string): Board | undefined => (/\bdashboards?\b
   ? d.views.find((v) => new RegExp(`\\b${v.id === 'economics' ? '(?:investment )?economics?' : v.label}\\b`, 'i').test(q)) : undefined);
 
 const BOARD_USE: Record<string, string> = {
-  executive: 'It shows the few indicators that leaders review first.',
+  executive: 'It shows the eight key indicators that leaders review first.',
   beie: 'It shows every KPI, grouped by the five clusters and the operating systems, with their mapped sites.',
   economics: 'It follows investment from approval to real spending, output, trade and jobs.',
 };
 const BOARD_READ = 'Each card gives the starting figure and the planned values for 2028, 2030 and 2035. A planned value is a mark to reach, not a result. “Baseline to be established” means there is no figure to judge yet.';
 function dashboardAnswer(d: BirdData, v: Board): Reply {
   const ks = d.kpis.filter((k) => k.views?.some((x) => x.replace(' diagnostic', '') === v.label));
+  if (v.id === 'executive') {
+    const { items, note } = d.keyIndicators;
+    const eight = items.map((i) => {
+      const k = d.kpis.find((x) => x.id === i.id)!;
+      return `**${plainName(k)}:** ${k.plain} ${k.targetText ? `From ${lower(k.baselineText!)} to ${lower(k.targetText)} by 2035.` : `${i.reading ? `Latest: ${i.reading} (${[i.when, i.proxy].filter(Boolean).join('. ')}).` : 'Not yet measured.'} Target to be established.`}`;
+    });
+    return reply(`**${v.title}.** ${BOARD_USE.executive}\n\n${list(eight)}\n\n${note} The dashboard also has one diagnostic figure: how much investment each peso of new output has needed (ICOR).\n\n**How to read it:** ${BOARD_READ}\n\nOpen it on the [dashboard page](/dashboard.html#dashboard-executive).`,
+      [askMeaning(ks[0]), 'Explain the BEIE Dashboard', 'Which KPIs have no target yet?']);
+  }
   return reply(`**${v.title}.** ${BOARD_USE[v.id] ?? ''} It holds ${ks.length} KPIs${ks.length <= 20 ? `:\n\n${list(ks.map((k) => `**${plainName(k)}:** ${k.targetText ? `${lower(k.baselineText!)}, to ${lower(k.targetText.replace(/^≤\s*/, 'no more than '))} by 2035` : 'no target set yet'}`))}` : ', which is the whole registry.'}\n\n**How to read it:** ${BOARD_READ}\n\nOpen it on the [dashboard page](/dashboard.html) or in the [strategic dashboard](/report/strategic-dashboard.html).`,
     [askMeaning(ks[0]), d.views.filter((x) => x.id !== v.id).map((x) => `Explain the ${x.title}`)[0], 'Which KPIs have no target yet?']);
 }
@@ -411,7 +420,7 @@ function thisPage(corpus: Corpus, q: string, page?: string): Reply | null {
   const p = pageName(page);
   if (/^(?:kpi)$/.test(p)) return registryAnswer(d);
   if (/^(?:dashboard|strategic-dashboard)$/.test(p)) return dashboards(d, 'explain the BIRD dashboards');
-  const own = d.exhibits.filter((x) => (doc ? x.doc === doc : x.href.split('#')[0] === `/${p}.html` && !/^(?:Headline BIRD KPIs|BIRD KPI registry)/.test(x.title)));
+  const own = d.exhibits.filter((x) => (doc ? x.doc === doc : x.href.split('#')[0] === `/${p}.html` && !/^(?:Eight key indicators|BIRD KPI registry)/.test(x.title)));
   const parts = corpus.passages.filter((x) => (doc ? x.doc === doc : x.href.split('#')[0] === `/${p}.html`));
   const heads = parts.filter((x, i) => parts.findIndex((y) => y.title === x.title) === i && x.title !== x.doc && !/continued/.test(x.title)).slice(0, 8);
   const about = PAGE_ABOUT[p];

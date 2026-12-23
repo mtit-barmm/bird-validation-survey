@@ -92,6 +92,8 @@ export interface ProvinceRecord {
 export interface BirdData {
   kpis: KpiRecord[];
   views: { id: string; label: string; title: string }[];
+  /** The eight indicators that lead the Executive Dashboard, with their shared wording. */
+  keyIndicators: { title: string; intro: string; note: string; items: { id: string; name: string; reading?: string; when?: string; proxy?: string }[] };
   scenarioIcor: { low: number; high: number; source: string };
   exhibits: Exhibit[];
   notes: ReadingNote[];

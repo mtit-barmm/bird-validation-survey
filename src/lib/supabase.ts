@@ -5,7 +5,7 @@
 // AUDIT FIX (2026-07-29):
 // - Removed duplicate function definitions (getAuthHeaders, getEdgeFunctionHeaders,
 //   triggerEmailNotification were declared twice with conflicting signatures).
-// - Removed dead EDGE_FUNCTIONS entries (ai-strategy-assistant, strategic-planner-sync,
+// - Removed dead EDGE_FUNCTIONS entries (strategic-planner-sync,
 //   crm-dispatcher) that pointed at non-existent directories or unmigrated tables.
 // - Removed dead service calls (fetchPlannerState, saveFullState, saveSinglePlan,
 //   archivePlan) whose only consumer (useStrategicPlan.ts) was deleted.
@@ -116,6 +116,26 @@ export function getEdgeFunctionHeaders(): Record<string, string> {
 }
 
 // ── EDGE FUNCTION SERVICE CALLS ───────────────────────────────────────────────
+
+/**
+ * BIRD Assistant, online half: used only when the BIRD data holds no answer
+ * (see FloatingAIAssistant). Sends the question and the recent chat, never the plan.
+ * Resolves to null when the service is away, so the caller keeps its local reply.
+ */
+export async function askBirdOnline(
+  question: string,
+  history: { role: string; content: string }[],
+): Promise<string | null> {
+  const res = await fetch(EDGE_FUNCTIONS.AI_STRATEGY_ASSISTANT, {
+    method: "POST",
+    headers: getEdgeFunctionHeaders(),
+    body: JSON.stringify({ action: "chat", data: { message: question, messages: history, app: "survey" } }),
+    signal: AbortSignal.timeout(35_000),
+  });
+  if (!res.ok) return null;
+  const body = await res.json();
+  return body?.success ? (body.data?.reply?.trim() || null) : null;
+}
 
 /** POST: Send welcome or notification email */
 export async function triggerEmailNotification(

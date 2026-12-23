@@ -1,335 +1,266 @@
-// src/components/strategic/FloatingAIAssistant.tsx
-// BIRD 2026-2035 · AI Strategy Assistant for Validation Survey
-// Wired to: EDGE_FUNCTIONS.AI_STRATEGY_ASSISTANT (src/lib/supabase.ts) —
-// resolves against whichever Supabase project VITE_SUPABASE_URL points to.
-// Updated: 2026-07-31 (fixed hardcoded URL + missing auth headers)
-
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { Sparkles, X, Send, Loader as Loader2, ChevronDown, ChevronUp, Brain, Target, ChartBar as BarChart3, Globe as Globe2, MessageCircle } from 'lucide-react';
+/**
+ * BIRD Assistant — the one chat window used everywhere in both apps.
+ *
+ *   <AssistantPanel>        the chat itself, for a side panel or a dialog
+ *   <FloatingAIAssistant>   the round button that opens the panel (default export)
+ *
+ * Answers come from src/lib/localKnowledgeEngine.ts, inside the browser. The platform
+ * uses nothing else. The validation survey also passes `askOnline` (the
+ * ai-strategy-assistant Edge Function) for questions the BIRD sources cannot answer;
+ * such a reply says so, and the local reply is shown if the service is away.
+ *
+ * CLP: LP1–LP5 (answers carry the leverage points recorded in the data).
+ * This file is identical in bird-2035 and bird-validation-survey.
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, MessageCircle, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { AIStrategistAvatar } from '@/components/branding/Logo';
-import { EDGE_FUNCTIONS, getEdgeFunctionHeaders } from '@/lib/supabase';
+import {
+  ASSISTANT_NAME, askAssistant, greetingMessage, starterPrompts,
+  type AssistantApp, type ChatTurn,
+} from '@/lib/localKnowledgeEngine';
+import { loadCorpus } from '@/lib/birdCorpus';
+import { ChatText } from './ChatText';
 
-// ─── Types ───────────────────────────────────────────────────────────────────
-interface Msg {
-  role: 'user' | 'assistant';
-  content: string;
-  timestamp?: number;
-}
-
-interface FloatingAIAssistantProps {
-  plan?: any;
+export interface AssistantProps {
+  /** The open plan. Read in the browser only; it is never sent anywhere. */
+  plan?: unknown;
   activeView?: string;
-  compact?: boolean;
+  app?: AssistantApp;
+  /** Asks the online service. Resolves to null when it cannot answer. */
+  askOnline?: (question: string, history: ChatTurn[]) => Promise<string | null>;
 }
 
-// ─── BIRD AI System Prompt Context ──────────────────────────────────────────
-const BIRD_SYSTEM_CONTEXT = `You are BIRD AI — an expert strategic advisor embedded in the BIRD 2026–2035 Validation Survey platform.
+interface Message { role: 'user' | 'assistant'; content: string; prompts?: string[]; online?: boolean }
 
-Your expertise spans:
-- BIRD 2026-2035 Validation Survey methodology and structure
-- BEIE Framework (Bangsamoro Economic and Investment Ecosystem)
-- Systems thinking, SWOT analysis, and strategic planning
-- BARMM context: 5 provinces, halal economy, Islamic finance, BIMP-EAGA integration
-- Survey sections: Orientation, Privacy, Demographics, BEIE, 5 Clusters, Operating Systems, IEDS, Metrics, BSC, Budget, Resources
+const AVATAR_URL = 'https://appimize.app/assets/apps/user_1097/images/2c7d825bf937_232_1097.png';
 
-KEY DATA:
-- BARMM population: 5.69M (PSA 2025)
-- GRDP: ₱299.5B (2024); Growth: 2.7%
-- Poverty incidence: 34.8% (1H 2023)
-- Investment approvals: ₱5.1B (Q1 2026)
-- Halal-certified firms: ~500 (2024), target 5,000+ by 2035
-- 5 Leverage Points: LP1 (Halal Certification), LP2 (Infrastructure), LP3 (Governance), LP4 (Islamic Finance), LP5 (Green Economy)
+const Avatar: React.FC<{ className?: string }> = ({ className }) => {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className={cn('flex flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#022c22] text-[#E8C560]', className)} aria-hidden="true">
+      {failed
+        ? <Sparkles className="h-1/2 w-1/2" />
+        : <img src={AVATAR_URL} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} />}
+    </span>
+  );
+};
 
-Respond with practical, survey-relevant insights. Help respondents understand:
-- How to complete each survey section
-- The BEIE framework and its 5 clusters
-- Systems archetypes and causal loop diagrams
-- SWOT scoring methodology
-- BIRD strategic priorities
+const iconButton = 'rounded-md p-1.5 transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
 
-Use a collegial, professional tone. Keep responses concise (<200 words unless asked for depth).`;
+interface PanelProps extends AssistantProps {
+  className?: string;
+  onClose?: () => void;
+  minimized?: boolean;
+  onToggleMinimized?: () => void;
+}
 
-// ─── Contextual Suggestion Sets ───────────────────────────────────────────────
-const SURVEY_SUGGESTIONS = [
-  { icon: Brain, label: 'What is the BEIE Framework and how does it organize BARMM sectors?' },
-  { icon: Target, label: 'Why is halal certification a critical leverage point for BARMM?' },
-  { icon: BarChart3, label: 'How are SWOT factors scored in this survey?' },
-  { icon: Globe2, label: 'What are the 5 BEIE clusters and how do they interconnect?' },
-];
-
-// ─── Component ────────────────────────────────────────────────────────────────
-const FloatingAIAssistant: React.FC<FloatingAIAssistantProps> = ({ 
-  plan, 
-  activeView = 'survey',
-  compact = false 
+export const AssistantPanel: React.FC<PanelProps> = ({
+  plan, activeView = 'default', app = 'platform', askOnline, className, onClose, minimized = false, onToggleMinimized,
 }) => {
-  const [messages, setMessages] = useState<Msg[]>([{
-    role: 'assistant',
-    content: 'As-salamu alaykum! I\'m the BIRD AI Assistant for the Validation Survey.\n\nI can help you:\n• Understand the BEIE Framework and survey sections\n• Clarify systems thinking concepts and archetypes\n• Explain SWOT scoring methodology\n• Navigate the survey effectively\n\nWhat would you like to know?',
-    timestamp: Date.now(),
-  }]);
+  const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', content: greetingMessage(app) }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [isOpen, setIsOpen] = useState(!compact);
-  
-  const endRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const lastRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const busy = useRef(false);
+  const chat = useRef(0); // rises with "start again", so a late answer is dropped
 
+  useEffect(() => { void loadCorpus().catch(() => undefined); }, []); // ready before the first question
+  useEffect(() => { if (!minimized) inputRef.current?.focus({ preventScroll: true }); }, [minimized]);
+
+  // Show the start of a new answer, not its end, so long answers read from the top.
   useEffect(() => {
-    if (isOpen) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth' });
-      setTimeout(() => inputRef.current?.focus(), 100);
-    }
-  }, [messages, loading, isOpen]);
+    const log = logRef.current, last = lastRef.current;
+    if (!log || messages.length < 2) return;
+    const top = !loading && last ? last.offsetTop - 12 : log.scrollHeight;
+    log.scrollTo({ top, behavior: 'smooth' });
+  }, [messages, loading]);
 
   const send = useCallback(async (text: string) => {
-    const q = text.trim();
-    if (!q || loading) return;
-
-    const history = messages.slice(-12).map(({ role, content }) => ({ role, content }));
-    setMessages((p) => [...p, { role: 'user', content: q, timestamp: Date.now() }]);
+    const query = text.trim();
+    if (!query || busy.current) return;
+    busy.current = true;
+    const id = chat.current;
+    const history: ChatTurn[] = messages.slice(1).slice(-12).map(({ role, content }) => ({ role, content }));
+    setMessages((m) => [...m, { role: 'user', content: query }]);
     setInput('');
     setLoading(true);
 
-    try {
-      // BUG FIX (2026-07-31): this previously hardcoded a specific Supabase
-      // project URL directly, bypassing whatever project the app is actually
-      // configured for (VITE_SUPABASE_URL), and sent only Content-Type — no
-      // Authorization/apikey headers at all. Supabase's gateway rejects
-      // Edge Function requests missing those headers by default, which is
-      // why every message silently failed with "I had trouble reaching the
-      // AI service." Using the same EDGE_FUNCTIONS registry + header helper
-      // every other Edge Function call in this app already uses.
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 35000);
-
-      let response: Response;
-      try {
-        response = await fetch(EDGE_FUNCTIONS.AI_STRATEGY_ASSISTANT, {
-          method: 'POST',
-          headers: getEdgeFunctionHeaders(),
-          body: JSON.stringify({
-            action: 'chat',
-            data: {
-              message: q,
-              activeView: activeView || 'survey',
-              messages: history,
-              surveyContext: {
-                currentSection: activeView,
-                totalSections: 16,
-              },
-            },
-            plan: plan ? {
-              name: plan.name,
-              organization: plan.organization,
-            } : null,
-          }),
-          signal: controller.signal,
-        });
-      } catch (fetchErr) {
-        clearTimeout(timeoutId);
-        throw new Error(fetchErr instanceof DOMException && fetchErr.name === 'AbortError'
-          ? 'AI request timed out. Please try again.'
-          : 'Could not reach the AI service.');
-      }
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        throw new Error(`AI service error: ${response.status}`);
-      }
-
-      const data = await response.json();
-      const reply = data?.data?.reply || data?.data?.markdown || 'Sorry, I could not generate a response right now.';
-      
-      setMessages((p) => [...p, { role: 'assistant', content: reply, timestamp: Date.now() }]);
-    } catch (error) {
-      console.error('AI Assistant error:', error);
-      setMessages((p) => [
-        ...p,
-        {
-          role: 'assistant',
-          content: 'I had trouble reaching the AI service. Please check your connection and try again.',
-          timestamp: Date.now(),
-        },
-      ]);
-    } finally {
-      setLoading(false);
+    const local = await askAssistant({ query, activeView, plan, history, app });
+    let answer: Message = { role: 'assistant', content: local.text, prompts: local.prompts };
+    if (!local.found && askOnline) {
+      const online = await askOnline(query, history).catch(() => null);
+      if (online) answer = { role: 'assistant', content: online, prompts: local.prompts, online: true };
     }
-  }, [messages, loading, activeView, plan]);
+    if (chat.current !== id) return;
+    setMessages((m) => [...m, answer]);
+    setLoading(false);
+    busy.current = false;
+    inputRef.current?.focus({ preventScroll: true });
+  }, [messages, activeView, plan, app, askOnline]);
 
-  const handleKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      send(input);
-    }
+  const startAgain = () => {
+    chat.current += 1;
+    busy.current = false;
+    setLoading(false);
+    setMessages([{ role: 'assistant', content: greetingMessage(app) }]);
   };
 
-  if (compact) {
-    return (
-      <Button
-        onClick={() => setIsOpen(true)}
-        className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-full px-5 py-3 bg-gradient-to-r from-[#C9A84C] via-[#B8942E] to-[#E8C560] text-white shadow-xl hover:scale-105 transition-all"
-      >
-        <Sparkles className="w-5 h-5" />
-        <span className="font-semibold text-sm">BIRD AI</span>
-      </Button>
-    );
-  }
-
-  if (!isOpen) {
-    return (
-      <Button
-        onClick={() => setIsOpen(true)}
-        variant="outline"
-        className="fixed bottom-5 right-5 z-50 rounded-full px-4 py-2 bg-[#C9A84C]/10 border-[#C9A84C]/30 text-[#C9A84C] hover:bg-[#C9A84C]/20"
-      >
-        <MessageCircle className="w-4 h-4 mr-2" />
-        Ask BIRD AI
-      </Button>
-    );
-  }
+  const last = messages[messages.length - 1];
+  const prompts = loading ? [] : messages.length === 1 ? starterPrompts(activeView, app) : last.prompts ?? [];
 
   return (
-    <div className="flex flex-col h-full bg-[#011a12] rounded-lg border border-[#C9A84C]/20">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 px-4 py-3 bg-gradient-to-r from-[#B8942E] via-[#A08028] to-[#C9A84C] text-white flex-shrink-0 rounded-t-lg">
-        <div className="flex items-center gap-2.5">
-          <AIStrategistAvatar size="sm" />
-          <div>
-            <p className="font-bold text-sm">BIRD AI Assistant</p>
-            <p className="text-[10px] text-white/70">Validation Survey Guide</p>
+    <section
+      aria-label={ASSISTANT_NAME}
+      className={cn('flex min-h-0 flex-col overflow-hidden bg-[#011a12] text-[#ecfdf5]', className)}
+    >
+      <header className="flex flex-shrink-0 items-center justify-between gap-2 bg-[#C9A84C] px-4 py-3 text-[#022c22]">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Avatar className="h-8 w-8" />
+          <div className="min-w-0">
+            <p className="text-sm font-bold leading-tight">{ASSISTANT_NAME}</p>
+            <p className="truncate text-xs">{app === 'survey' ? 'Your guide to the survey and BIRD' : 'Answers from the BIRD 2026–2035 data'}</p>
           </div>
         </div>
         <div className="flex items-center gap-1">
-          {loading && (
-            <Badge variant="outline" className="text-[10px] border-white/20 text-white/80">
-              <Loader2 className="w-3 h-3 mr-1 animate-spin" />
-              Thinking…
-            </Badge>
+          {messages.length > 1 && !minimized && (
+            <button type="button" onClick={startAgain} aria-label="Start the chat again" title="Start again" className={iconButton}><RotateCcw className="h-4 w-4" /></button>
           )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setIsOpen(false)}
-            className="h-8 w-8 p-0 hover:bg-white/20 text-white"
-          >
-            <ChevronDown className="w-4 h-4" />
-          </Button>
+          {onToggleMinimized && (
+            <button type="button" onClick={onToggleMinimized} aria-label={minimized ? 'Expand the chat' : 'Minimise the chat'} className={iconButton}>
+              {minimized ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+          )}
+          {onClose && (
+            <button type="button" onClick={onClose} aria-label="Close the chat" className={iconButton}><X className="h-4 w-4" /></button>
+          )}
         </div>
-      </div>
+      </header>
 
-      {/* Messages */}
-      <ScrollArea className="flex-1 p-4 space-y-3">
-        {messages.map((m, i) => (
-          <div key={i} className={cn('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
-            {m.role === 'assistant' && (
-              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#C9A84C] to-[#E8C560] flex-shrink-0 mr-2 mt-1 flex items-center justify-center">
-                <Sparkles className="w-3 h-3 text-white" />
+      {!minimized && (
+        <>
+          <div ref={logRef} role="log" aria-live="polite" aria-label="Chat messages" className="relative min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+            {messages.map((m, i) => (
+              <div key={i} ref={i === messages.length - 1 ? lastRef : undefined} className={cn('flex gap-2', m.role === 'user' && 'justify-end')}>
+                {m.role === 'assistant' && <Avatar className="mt-1 h-6 w-6 border border-[#C9A84C]/40" />}
+                <div className={cn(
+                  'min-w-0 max-w-[88%] break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
+                  m.role === 'user' ? 'rounded-br-sm bg-[#C9A84C] text-[#022c22]' : 'rounded-bl-sm border border-[#C9A84C]/20 bg-[#022c22]',
+                )}>
+                  {m.role === 'user' ? <span className="whitespace-pre-wrap">{m.content}</span> : <ChatText text={m.content} />}
+                  {m.online && (
+                    <p className="mt-2 border-t border-[#C9A84C]/20 pt-2 text-xs text-[#ecfdf5]/70">
+                      Written by the BIRD online service, not taken directly from the BIRD data. Please check it before you rely on it.
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {loading && (
+              <div className="flex items-center gap-2 text-xs text-[#ecfdf5]/70">
+                <Avatar className="h-6 w-6 border border-[#C9A84C]/40" />
+                <span className="motion-safe:animate-pulse">Looking for the answer…</span>
               </div>
             )}
-            <div
-              className={cn(
-                'max-w-[85%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap leading-relaxed',
-                m.role === 'user'
-                  ? 'bg-gradient-to-br from-[#C9A84C] to-blue-600 text-white rounded-br-sm'
-                  : 'bg-[#022c22] text-[#ecfdf5] rounded-bl-sm border border-[#C9A84C]/20',
-              )}
+
+            {prompts.length > 0 && (
+              <div className="pl-8">
+                <p className="mb-1.5 text-xs font-semibold text-[#E8C560]">{messages.length === 1 ? 'You can ask' : 'You can also ask'}</p>
+                <div className="flex flex-col items-start gap-1.5">
+                  {prompts.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => void send(p)}
+                      className="rounded-xl border border-[#C9A84C]/40 px-3 py-2 text-left text-xs leading-snug transition-colors hover:border-[#E8C560] hover:bg-[#C9A84C]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C560]"
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* A div, not a form: the survey page is itself one large form. */}
+          <div className="flex flex-shrink-0 items-center gap-2 border-t border-[#C9A84C]/20 p-2.5">
+            <input
+              ref={inputRef}
+              value={input}
+              maxLength={500}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void send(input); } }}
+              placeholder="Type your question"
+              aria-label={`Ask the ${ASSISTANT_NAME}`}
+              className="min-w-0 flex-1 rounded-full border border-[#C9A84C]/30 bg-[#022c22] px-4 py-2 text-base text-[#ecfdf5] outline-none placeholder:text-[#ecfdf5]/60 focus:ring-2 focus:ring-[#C9A84C] sm:text-sm"
+            />
+            <button
+              type="button"
+              onClick={() => void send(input)}
+              disabled={loading || !input.trim()}
+              aria-label="Send"
+              className="flex-shrink-0 rounded-full bg-[#C9A84C] p-2.5 text-[#022c22] transition-colors hover:bg-[#E8C560] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {m.content}
-            </div>
+              <Send className="h-4 w-4" />
+            </button>
           </div>
-        ))}
-        
-        {loading && (
-          <div className="flex justify-start">
-            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#C9A84C] to-[#E8C560] flex-shrink-0 mr-2 mt-1 flex items-center justify-center">
-              <Sparkles className="w-3 h-3 text-white" />
-            </div>
-            <div className="bg-[#022c22] rounded-2xl rounded-bl-sm px-4 py-2.5 border border-[#C9A84C]/20 flex items-center gap-2">
-              <span className="flex gap-1">
-                {[0, 1, 2].map((i) => (
-                  <span
-                    key={i}
-                    className="w-1.5 h-1.5 rounded-full bg-[#ecfdf5]/60 animate-bounce"
-                    style={{ animationDelay: `${i * 0.15}s` }}
-                  />
-                ))}
-              </span>
-              <span className="text-xs text-[#ecfdf5]/60">Analyzing…</span>
-            </div>
-          </div>
-        )}
+          <p className="flex-shrink-0 px-4 pb-2 text-center text-[11px] leading-snug text-[#ecfdf5]/60">
+            General information, not financial advice.
+            {askOnline && ' Questions the BIRD data cannot answer go to an online AI service, so please leave out personal details.'}
+          </p>
+        </>
+      )}
+    </section>
+  );
+};
 
-        {/* Quick suggestions (show on first message) */}
-        {messages.length === 1 && !loading && (
-          <div className="space-y-2 pt-2">
-            <p className="text-[10px] text-[#ecfdf5]/50 font-semibold uppercase tracking-wider px-1">
-              Suggested Questions
-            </p>
-            <div className="grid grid-cols-1 gap-2">
-              {SURVEY_SUGGESTIONS.map(({ icon: Icon, label }) => (
-                <button
-                  key={label}
-                  onClick={() => send(label)}
-                  className={cn(
-                    'flex items-start gap-2.5 text-left rounded-xl border border-[#C9A84C]/20 bg-[#022c22]/60',
-                    'px-3 py-2.5 text-xs leading-snug transition-all duration-150',
-                    'hover:border-[#C9A84C]/50 hover:bg-[#C9A84C]/10 hover:text-[#C9A84C]',
-                  )}
-                >
-                  <Icon className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-[#ecfdf5]/50" />
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        
-        <div ref={endRef} />
-      </ScrollArea>
+const FloatingAIAssistant: React.FC<AssistantProps> = (props) => {
+  const [open, setOpen] = useState(false);
+  const [used, setUsed] = useState(false); // keeps the conversation while the window is closed
+  const [minimized, setMinimized] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => { setOpen(false); requestAnimationFrame(() => buttonRef.current?.focus()); }, []);
 
-      {/* Input */}
-      <div className="flex items-center gap-2 border-t border-[#C9A84C]/20 p-3 bg-[#011a12] flex-shrink-0 rounded-b-lg">
-        <input
-          ref={inputRef}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={handleKey}
-          placeholder="Ask about the survey, BEIE framework, or BARMM context…"
-          disabled={loading}
+  return (
+    <>
+      {!open && (
+        <button
+          ref={buttonRef}
+          type="button"
+          onClick={() => { setUsed(true); setOpen(true); setMinimized(false); }}
+          aria-label={`Open the ${ASSISTANT_NAME}`}
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full border-2 border-[#E8C560]/60 bg-[#022c22] py-1.5 pl-1.5 pr-4 text-sm font-semibold text-[#E8C560] shadow-xl transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C560] print:hidden"
+        >
+          <Avatar className="h-10 w-10" />
+          <span className="hidden sm:inline">{ASSISTANT_NAME}</span>
+          <MessageCircle className="h-4 w-4 sm:hidden" aria-hidden="true" />
+        </button>
+      )}
+      {used && (
+        <div
+          role="dialog"
+          aria-label={ASSISTANT_NAME}
+          hidden={!open}
+          onKeyDown={(e) => { if (e.key === 'Escape') close(); }}
           className={cn(
-            'flex-1 rounded-full bg-[#022c22] border border-[#C9A84C]/30 px-4 py-2 text-sm',
-            'outline-none focus:ring-2 focus:ring-[#C9A84C]/50 focus:border-[#C9A84C]/30',
-            'placeholder:text-[#ecfdf5]/30 disabled:opacity-50',
-            'text-[#ecfdf5] transition-all',
-          )}
-        />
-        <Button
-          onClick={() => send(input)}
-          disabled={loading || !input.trim()}
-          size="icon"
-          className={cn(
-            'rounded-full flex-shrink-0 transition-all',
-            'bg-gradient-to-br from-[#C9A84C] to-[#E8C560] text-white',
-            'hover:from-[#C9A84C] hover:to-[#E8C560] hover:scale-105',
-            'disabled:opacity-40 disabled:cursor-not-allowed disabled:scale-100',
+            'fixed bottom-5 right-5 z-50 w-[calc(100vw-2.5rem)] overflow-hidden rounded-2xl border border-[#C9A84C]/40 shadow-2xl sm:w-[420px] print:hidden',
+            open && 'flex',
+            !minimized && 'h-[min(640px,calc(100dvh-2.5rem))]',
           )}
         >
-          <Send className="w-4 h-4" />
-        </Button>
-      </div>
-
-      {/* Footer */}
-      <div className="px-4 py-2 bg-[#011a12] border-t border-[#C9A84C]/10 flex-shrink-0 rounded-b-lg">
-        <p className="text-[10px] text-[#ecfdf5]/30 text-center">
-          BIRD AI · Validation Survey Assistant · BOI-MTIT, BARMM
-        </p>
-      </div>
-    </div>
+          <AssistantPanel
+            {...props}
+            className="w-full"
+            minimized={minimized}
+            onToggleMinimized={() => setMinimized((m) => !m)}
+            onClose={close}
+          />
+        </div>
+      )}
+    </>
   );
 };
 

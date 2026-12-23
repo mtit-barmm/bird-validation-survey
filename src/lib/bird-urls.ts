@@ -651,7 +651,7 @@ export const BIRD_SITES = {
   birdApp: {
     title: "BIRD App",
     url: "https://bird-app.asilvainnovations.com",
-    description: "Main BIRD strategic planning application with all modules: SWOT, Systems Thinking, BSC, PAPs, MEL, and AI Assistant.",
+    description: "Main BIRD strategic planning application with all modules: SWOT, Systems Thinking, BSC, PAPs, MEL, and the BIRD Assistant.",
   },
   userManual: {
     title: "BIRD App User Manual",

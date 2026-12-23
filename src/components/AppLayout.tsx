@@ -18,6 +18,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { useTheme } from '@/components/theme-provider';
 import { BIRD_SITES } from '@/lib/bird-urls';
+import { askBirdOnline } from '@/lib/supabase';
 
 import { StratLogo } from '@/components/branding/Logo';
 import { PlatformBadge } from '@/components/branding/PlatformBadge';
@@ -34,7 +35,7 @@ import {
 // and FloatingAIAssistant are layout chrome (they belong on every route), so
 // they stay.
 import ContextPanel from './strategic/ContextPanel';
-import FloatingAIAssistant from './strategic/FloatingAIAssistant';
+const FloatingAIAssistant = lazy(() => import('./strategic/FloatingAIAssistant'));
 
 // ─── LAZY LOADED MODALS ─────────────────────────────────────────────────────────
 const AuthModal = lazy(() => import('./auth/AuthModal').then((m) => ({ default: m.AuthModal })));
@@ -309,10 +310,9 @@ const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
         </div>
       </footer>
 
-      {/* ── Floating Elements — both restored: PlatformBadge was already
-          here, FloatingAIAssistant was missing from the uploaded file. ── */}
+      {/* ── Floating elements: the platform badge and the BIRD Assistant ── */}
       <PlatformBadge />
-      <FloatingAIAssistant plan={null} activeView="survey" compact={true} />
+      <Suspense fallback={null}><FloatingAIAssistant app="survey" askOnline={askBirdOnline} /></Suspense>
 
       {/* ── Auth Modals ── */}
       <Suspense fallback={null}>

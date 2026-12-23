@@ -18,9 +18,11 @@
 
 ## 1. For Respondents: Taking the Survey
 
-The survey validates the Bangsamoro Investment Roadmap Development (BIRD) 2026–2035 with the people it serves. It takes **20–35 minutes** and can be completed in multiple sessions.
+The survey validates the Bangsamoro Investment Roadmap Development (BIRD) 2026–2035 with the people it serves. It takes **20–30 minutes** and can be completed in multiple sessions.
 
-**Start here:** open the app (or `validation-survey.html` for the lightweight static version). If you are new to BIRD, read the **Orientation page** (`survey-orientation.html`) first — it explains the BEIE framework and what each cluster covers.
+**Start here:** open <https://bird-validation-survey.mtit-barmm.com>. If you are new to BIRD, read the **Orientation** page first. It explains the BEIE framework and what each cluster covers.
+
+**Need help?** Press the **BIRD Assistant** button at the bottom right. It explains terms and sections in plain words, in English or simple Filipino. It answers from the BIRD data first. A question it cannot answer there goes to an online AI service, so leave out personal details.
 
 **Ground rules (pilot mode):**
 
@@ -55,23 +57,22 @@ The survey validates the Bangsamoro Investment Roadmap Development (BIRD) 2026�
 ## 4. Saving, Offline Mode & Resuming
 
 - **Auto-save:** every keystroke is mirrored to your browser's localStorage.
-- **Offline submission:** if you submit while offline, your response is queued on the device and **sent automatically the next time you open the survey online**.
+- **If you lose your connection:** your draft stays on the device. Press **Submit Survey** again when you are back online.
 - **Resume:** reopen the survey on the same browser/device and continue where you left off.
-- **Static variant:** `validation-survey.html` works fully client-side with the same offline queue and background sync.
 
 ## 5. Optional Sign-In
 
-You can answer the entire survey **without an account**. Signing in (top-right) is optional and only used to link your submission to your profile and send a confirmation email. Accounts are managed through the secure Supabase Auth service (password or magic link).
+You can answer the entire survey **without an account**. Signing in (top-right) is optional and only used to link your submission to your profile and send a confirmation email. Accounts are managed through the secure Supabase Auth service (email and password, or Google).
 
 ## 6. For Administrators
 
 | Task | Where |
 |------|-------|
-| Live results & charts | `survey-dashboard.html` (reads the `survey_response_stats` view) |
+| Live results & charts | `/dashboard` (reads the `survey_response_stats` view) |
 | Raw submissions | `survey_responses` table (service role only; RLS blocks public reads) |
-| Apply database changes | `supabase db push` (migrations in `supabase/migrations/`) |
-| Deploy submission endpoint | `supabase functions deploy survey-submit` |
-| Notification emails | `supabase functions deploy email-notifications` (requires `RESEND_API_KEY`) |
+| Apply database changes | Merge a timestamped file in `supabase/migrations/` into `main` |
+| Deploy submission endpoint | Merge into `main`; the workflow deploys changed functions |
+| Notification emails | Same as above (requires `RESEND_API_KEY`) |
 
 **Deployment:** the repo deploys to Vercel as a static Vite build (`npm install` → `npm run build` → `dist/`). No server is required; the submission endpoint is a Supabase Edge Function.
 
@@ -80,10 +81,10 @@ You can answer the entire survey **without an account**. Signing in (top-right) 
 | Problem | Fix |
 |---------|-----|
 | Survey won't load | Hard-refresh (Ctrl/Cmd + Shift + R); check connection |
-| "Saved on device" after submitting | You were offline — keep the browser tab data intact; it will auto-sync when online |
+| Submitting fails | Check your connection and press **Submit Survey** again. Your draft is still on the device |
 | Lost progress | Progress lives in localStorage of the same browser — use the same device/browser; clearing site data erases it |
 | Images not loading | They are served from the Supabase CDN — check connectivity; content remains fully usable without them |
-| Sign-in email not arriving | Check spam; the magic link expires in 1 hour |
+| Sign-in email not arriving | Check the spam folder, then ask for a new email |
 
 ---
 

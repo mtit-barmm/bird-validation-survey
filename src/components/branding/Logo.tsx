@@ -142,7 +142,7 @@ export const AIStrategistAvatar: React.FC<AvatarProps> = ({
     >
       <img
         src="https://lydsisparsmvextskevw.supabase.co/storage/v1/object/public/bird-images/ASilva%20Innovations%20Logo.png"
-        alt="BIRD AI Strategist"
+        alt="BIRD Assistant"
         className="w-full h-full object-cover"
         onError={(e) => {
           const el = e.currentTarget;

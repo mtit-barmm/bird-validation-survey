@@ -1,8 +1,14 @@
-// ─── BIRD 2026-2035 — AI STRATEGY ASSISTANT EDGE FUNCTION v2.1 ───────────────
-// Domain-expert AI for the Bangsamoro Investment Roadmap Development (BIRD)
-// 2026-2035 — investment, strategic thinking, systems thinking, BARMM context.
-// Deployed on: rgvteytgkugdqdodedxq.databasepad.com (Supabase Edge Runtime)
-// Data target: lydsisparsmvextskevw.supabase.co
+// ─── BIRD ASSISTANT, ONLINE HALF: ai-strategy-assistant v3.0 (2026-12-23) ─────
+//
+// The BIRD Assistant answers from the project's own data, in the browser
+// (src/lib/localKnowledgeEngine.ts). bird-validation-survey calls this function only
+// when that data holds no answer. The bird-2035 platform does not call it at all.
+//
+// This file is identical in bird-2035 and bird-validation-survey, because both
+// repositories deploy to the same Supabase project. Change both copies together.
+// It must stay deployed with JWT verification off: survey visitors are not signed in.
+//
+// Secrets: ANTHROPIC_API_KEY (required), IP_HASH_SALT, EXTRA_ALLOWED_ORIGINS.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -13,10 +19,12 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 // computed per-request inside the handler below so it can check the actual
 // requesting origin.
 const ALLOWED_ORIGINS = [
+  // The BIRD platform (bird2026-2035.mtit-barmm.com) does NOT call this function: its
+  // BIRD Assistant works in the browser. Do not add the platform's origins here.
   'http://localhost:5173', 'http://localhost:8080',
-  'https://bird-validation-survey.bolt.host', 'https://asilvainnovations.com',
-  // Deployment-specific origins (e.g. the Vercel production domain), comma-separated,
-  // set as a Supabase Edge Function secret: EXTRA_ALLOWED_ORIGINS=https://a.example,https://b.example
+  'https://bird-validation-survey.mtit-barmm.com',
+  'https://bird-validation-survey.bolt.host', 'https://mtit-barmm.com',
+  // More origins, comma-separated, can be set as the Edge Function secret EXTRA_ALLOWED_ORIGINS.
   ...(Deno.env.get('EXTRA_ALLOWED_ORIGINS') ?? '')
     .split(',')
     .map((o) => o.trim().replace(/\/$/, ''))
@@ -40,12 +48,26 @@ function buildCorsHeaders(origin: string | null): Record<string, string> {
   return headers;
 }
 
-// ─── SUPABASE (primary data project) ─────────────────────────────────────────
-// NOTE: This edge function is hosted on project rgvteytgkugdqdodedxq but writes
-// data to the primary project lydsisparsmvextskevw via explicit URL overrides.
-const SUPABASE_DATA_URL = 'https://lydsisparsmvextskevw.supabase.co';
-const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
-const supabase = createClient(SUPABASE_DATA_URL, supabaseServiceKey);
+// ─── SUPABASE ────────────────────────────────────────────────────────────────
+// The project this function runs on. Supabase provides both values automatically.
+const supabase = createClient(
+  Deno.env.get('SUPABASE_URL') ?? '',
+  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+);
+
+// ─── Rate limiting ────────────────────────────────────────────────────────────
+// Proxies a PAID Anthropic API call on every request and is invoked from
+// browser code with the public anon key. Backed by ai_assistant_rate_limit_log
+// (migration 20260802000000) because Edge Functions are stateless.
+const RATE_LIMIT_MAX_CALLS = 20;
+const RATE_LIMIT_WINDOW_MINUTES = 30;
+const IP_HASH_SALT = Deno.env.get('IP_HASH_SALT') ?? 'bird-2026-2035-fallback-salt';
+
+async function hashIp(ip: string): Promise<string> {
+  const data = new TextEncoder().encode(`${IP_HASH_SALT}:${ip}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 // ─── Anthropic Configuration ──────────────────────────────────────────────────
 // Migrated from OpenAI 2026-08-01 (OpenAI account hit insufficient_quota).
@@ -55,39 +77,12 @@ const ANTHROPIC_VERSION = '2023-06-01';
 const DEFAULT_MODEL = 'claude-sonnet-5';
 
 // ─── Platform Constants ───────────────────────────────────────────────────────
-const PLATFORM_NAME = 'BIRD 2026-2035';
-const PLATFORM_LOGO = 'https://rgvteytgkugdqdodedxq.databasepad.com/storage/v1/object/public/bird-images/public/MTIT%20Logo.webp';
+const PLATFORM_NAME = 'bird-2035';
+const PLATFORM_LOGO = 'https://lydsisparsmvextskevw.supabase.co/storage/v1/object/public/bird-images/MTIT%20Logo.png';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-async function fetchPlanFromDB(planId: string) {
-  if (!planId) return null;
-  const { data, error } = await supabase
-    .from('strategic_plans')
-    .select('*')
-    .eq('id', planId)
-    .single();
-  if (error) { console.error('Supabase fetch error:', error.message); return null; }
-  return data;
-}
-
-async function logAIInteraction(
-  planId: string | null,
-  action: string,
-  input: unknown,
-  output: unknown,
-) {
-  if (!planId) return;
-  await supabase
-    .from('ai_interaction_logs')
-    .insert({
-      plan_id: planId,
-      action,
-      input_data: input,
-      output_data: output,
-      created_at: new Date().toISOString(),
-    })
-    .then(({ error }) => { if (error) console.warn('AI log error (non-fatal):', error.message); });
-}
+// Plans are never looked up here. Callers are not signed in, so a plan id in the
+// request must not make the service-role client read someone else's plan.
 
 // jsonResponse/errorResponse are defined inside Deno.serve below, where the
 // per-request origin is available for buildCorsHeaders(). They can't live at
@@ -107,20 +102,24 @@ Published by: Bureau of Investments – Ministry of Trade, Investments and Touri
 ══════════════════════════════════════════════════════════════════════════════
 
 ▌REGIONAL PROFILE (Verified Data)
-• Population: 5.69M (PSA, 2025)
-• GRDP: ₱299.5B (2024); Growth: 2.7% (2024) vs 4.0% (2022-2023)
+• Population: 4.54M (five provinces, excluding Sulu; PSA)
+• GRDP: ₱266.59B (2025, PSA five-province series, constant 2018 prices); growth 5.0% (2025).
+  ₱299.5B (2024) described the region before Sulu's exclusion — do not use it as the current baseline
 • Sectoral shares: Services 42.0% | AFF 32.4% | Industry 25.6% (MFBM, 2025)
-• Poverty incidence: 34.8% (1H 2023), down from 55.9% in 2018 — a 21.1pp improvement
-• Investment approvals: ₱5.1B (Q1 2026) — structural improvement, BBOI 2026
+• Poverty incidence (families): 12.8% of families (full-year 2025, PSA), from 26.0% (2023) and 26.1% (2021) on PSA's five-province series (Sulu excluded, Isabela City counted in Region IX); population 18.4% (2025); subsistence 1.8%.
+  Roadmap target: below 8% by 2035 (11% or below at the 2028 gate, 10% or below at the 2030 checkpoint).
+  Province, families 2025: Basilan (excl. Isabela City) 10.4%, Lanao del Sur 3.2% (CV above 10%), Maguindanao del Norte 19.0%, Maguindanao del Sur 17.8%, Tawi-Tawi 11.6%, Cotabato City 16.7%; SGA not estimated separately.
+  23.5% (2023), 28.0% (2021) and 52.9% (2018) included Sulu and are not comparable; 34.8% was first semester 2023. Never describe 2025 against an earlier draft target.
+• Investment approvals: ₱5.0B (2025); ₱5.1B in January–April 2026 (BBOI)
 • Provinces: Lanao del Sur, Maguindanao del Norte, Maguindanao del Sur, Basilan,
-  Sulu, Tawi-Tawi, Special Geographic Area (SGA)
+  Tawi-Tawi, plus Cotabato City and the Special Geographic Area (SGA).
+  Sulu has been outside BARMM since the Supreme Court decision of 9 September 2024
 
 ▌PROVINCIAL ECONOMIC SNAPSHOT
 • Maguindanao del Norte: Fastest growing (4.1%, 2024); GDP ₱81.91B; Services 53%
 • Lanao del Sur: 4.0% (2024); Agus hydro cascade; DoleFil ₱306M pineapple facility
 • Basilan: ASG-free since June 2024 (PIA, 2025) — investment normalization underway
 • Tawi-Tawi: 1.1% growth; seaweed, fisheries, BIMP-EAGA proximity advantages
-• Sulu: 1.13% growth; underinvestment despite strategic location
 • → Island provinces exhibit "Success to the Successful" archetype vs mainland
 
 ▌BEIE FRAMEWORK (Bangsamoro Economic and Investment Ecosystem)
@@ -133,7 +132,8 @@ Organizes BARMM into 5 interconnected investment clusters:
    - Market: Global halal market = USD 2.3 trillion
 3. ENABLERS: Infrastructure, Social Services & Protection, Health
    - Key: BEGMP (1-day digital registration), ZBIP, TESDA alignment
-   - Gap: 25-30% no electricity; <30% broadband; 59.3% functional literacy
+   - Gap: ~39–40% household electrification (EC areas); <30% broadband; functional literacy 64.7%
+     (basic literacy 81.0%, lowest of any region; PSA 2024)
 4. CONNECTORS: Tourism, Digital Connectivity, Trade, BIMP-EAGA
    - Key: UAE/GCC halal corridor; BIMP-EAGA EGL Sub-Committee Plan 2025-2028
 5. FINANCIERS: Islamic Banking, Waqf, Takaful, Microfinance
@@ -147,53 +147,41 @@ LP1 — Halal Certification Integrity [Critical]: OIC/SMIIC accreditation, BHB c
       21-day processing target, global halal market access gateway
 LP2 — Infrastructure & Human Capital [Critical]: ZBIP, BSEMP, BEGMP, TVET-industry
       alignment, raise B1 Growth-Resource Constraint ceiling
-LP3 — Governance & Investor Confidence [High]: BICC activation, moral governance,
+LP3 — Governance & Investor Confidence [High]: BIF-Net activation, moral governance,
       BBOI aftercare, R2 feedback loop (governance→confidence→investment)
 LP4 — Islamic Finance Mobilization [High]: Al-Amanah, Takaful, Waqf, Islamic fintech
 LP5 — Green Economy Activation [High]: JMC 2026-01 (Carbon Credits + PES),
       Bangsamoro Forestry Code, REDD+ program, eco-tourism fees
 
-▌BALANCED SCORECARD (Chapter 6, BIRD 2026-2035)
-Financial Perspective:
-  F1: Investment approvals ₱5.1B → ₱8B (2030) → ₱15B p.a. (2035)
-  F2: GRDP ₱299.5B → ₱400B (2030) → ₱550B+ (2035)
-  F3: Export value <₱10B → ₱20B (2030) → ₱40B+ (2035)
-  F4: Green revenue ₱0 → ₱100M p.a. (2030) → ₱500M p.a. (2035)
-  F5: Islamic banking assets <₱2B → ₱8B (2030) → ₱20B+ (2035)
-Stakeholder Perspective:
-  S1: Poverty incidence 34.8% → <25% (2030) → <20% (2035)
-  S2: Investor satisfaction → 7.0/10 (2030) → 8.0+/10 (2035)
-  S3: Jobs created → 10,000+ (2030) → 20,000+ cumulative (2035)
-Internal Process Perspective:
-  IP1: Halal-certified MSMEs ~500 → 2,000 (2030) → 5,000+ (2035)
-  IP2: BHB accreditation status → OIC/SMIIC aligned (2030) → MRA signed (2035)
-  IP3: Halal certification time 45-60 days → 30 days → ≤21 days (2035)
-  IP4: Business registration → 2 days → 1 day digital (2035)
-  IP5: Electrification ~75% → 90% → 100% (2035)
-  IP6: Broadband <30% → 60% → 85% (2035)
-Learning & Growth Perspective:
-  LG1: Literacy 59.3% → 72% → 75%+ (2035)
-  LG2: BHB halal officers minimal → 50 (2026) → 100+ (2035)
-  LG3: Renewable energy 75.86% → 82% → 85%+ (2035)
-  LG4: MSME share of GRDP ~36% → 38% → 40% (2035)
+▌STRATEGIC OPTIONS (Report Chapter 3, Tables 3-9 and 3-11)
+Analytical composite (weights 20/18/16/15/15/10/6): IEDS 8.83 · HEDS 7.53 · IFES 7.46 · GEMS 7.16.
+Validation survey (n = 75): IEDS 6.05 · HEDS 5.90 · IFES 5.77 · GEMS 5.73 — same rank order.
+Earlier drafts' 8.93 / 8.33 used superseded weights; never quote them as current.
+Validation survey: 76 consented responses, 3–20 August 2026 (non-probability sample).
 
-▌IMPLEMENTATION PHASES (Total: ₱120-160B)
+▌BALANCED SCORECARD (Chapter 5; 27 objectives, codes F1–F6, S1–S7, P1–P7, L1–L7)
+Weights: Financial 30%, Stakeholder 25%, Internal Process 25%, Learning & Growth 20%.
+Baselines and targets are in the KPI list below. That list wins over any other figure.
+Family poverty is 12.8% (2025), with planning values of 11% (2028), 10% (2030) and below 8% (2035).
+Household electrification reaches 90% by 2035 and 100% by 2040.
+
+▌IMPLEMENTATION PHASES (public catalytic envelope ₱120-160B; total investment needed ₱0.99-1.13T at ICOR 3.5-4.0, about 6-9x the public envelope)
 Phase 1 — Foundation Building (2026-2028): ₱35-45B
   • BHB operationalisation (OIC/SMIIC alignment)
   • Bangsamoro Forestry Code enactment + JMC 2026-01 signing
   • 1-day digital business registration (BEGMP)
   • Bangsamoro Halal Park groundbreaking, Matanog
-  • ZBIP construction commenced; BICC established
-Phase 2 — Acceleration (2029-2032): ₱50-65B
+  • ZBIP construction commenced (80% complete by 2028, operating by 2030, fully integrated by 2035); BIF-Net secretariat designated (BOI-MTIT)
+Phase 2 — Acceleration (2029-2031): ₱50-65B
   • Halal Park Phase 1 operational; OIC full recognition
   • REDD+ registered; PES payments activated
-  • Islamic banking in all 7 provincial capitals
-  • Cold chain/logistics hubs deployed; 70% literacy
-Phase 3 — Consolidation & Global Integration (2033-2035): ₱35-50B
+  • Islamic banking in all five provincial capitals
+  • Cold chain/logistics hubs deployed; functional literacy 72% (2030)
+Phase 3 — Consolidation & Global Integration (2032-2035): ₱35-50B
   • SMIIC Mutual Recognition Arrangement (MRA) secured
   • ₱500M+ annual green revenue (carbon + PES)
   • Full BIMP-EAGA integration; ZBIP fully operational
-  • GRDP ₱550B+; poverty <20%; 100% electrification
+  • GRDP ₱550B+; poverty below 8% of families; 90% electrification (100% by 2040)
 
 ▌SYSTEMS ARCHETYPES IN BARMM CONTEXT (Chapter 3)
 A1. Fixes that Fail: Subsidies suppress market signals; performance-linked replacements needed
@@ -214,10 +202,85 @@ A7. Tragedy of the Commons: Fragmented watershed/fishery governance (Forestry Co
 • BEGMP 2025-2030 — e-Governance master plan (MICT)
 • BIMP-EAGA EGL Sub-Committee Strategic Plan 2025-2028
 
-STYLE RULES: Evidence-based; cite specific KPIs, LPs, archetypes, phases; 
-Islamic values respected (khalifa stewardship, moral governance, halal integrity); 
-never invent data; professional and collegial tone.
+RULES: Never invent data. Respect Islamic values (khalifa stewardship, moral governance,
+halal integrity). Sulu and Isabela City are outside BARMM. Targets are planning values, not results.
 `;
+
+// GENERATED by scripts/kb/build.py: begin
+const BIRD_DATA = `
+▌BIRD KPIs (Master KPI Registry): ID | measure | baseline | 2028 | 2030 | 2035 target | objective | leverage points
+BIRD-001 | GRDP, five provinces (₱B, 2018 prices) | ₱266.59B (2025) | 331 | 383 | ₱550B | F2 Grow Regional Economy | LP2+LP1
+BIRD-002 | Investment approvals (₱B/yr) | ₱5B (2025) | 6.5 | 10 | ₱15B | F1 Increase Investment Approvals | LP3+LP1
+BIRD-003 | Total export value (₱B/yr) | Below ₱10B (2024) | 20 | 26 | ₱40B | F3 Expand Export Revenue | LP1+LP2
+BIRD-004 | Islamic banking assets (₱B) | Below ₱2B (2024) | 8 | 14 | ₱20B | F5 Mobilize Islamic Finance | LP4
+BIRD-005 | Green revenue: carbon credits + PES (₱M/yr) | ₱0 (2024) | 66.5 | 100 | ₱500M | F4 Activate Green Economy Revenue | LP5+LP3
+BIRD-006 | Poverty incidence among families (% ↓) | 12.8% (2025) | 11 | 10 | Below 8% | S4 Reduce Poverty | LP4+LP3
+BIRD-007 | Jobs reported by investment-approved firms (no.) | 2,029 (2025) | 6,809 | 10,008 | 20,000 | S6 Create Quality Employment | LP3+LP1
+BIRD-008 | Halal-certified MSMEs (no.) | About 500 (2024) | 1,499 | 3,002 | 5,000 | S3 Empower MSMEs through Certification | LP1
+BIRD-009 | Adult financial inclusion (%) | About 38% (2024) | 49.3 | 55 | 70% | S5 Improve Community Access to Finance | LP4
+BIRD-010 | Provincial growth disparity (pp ↓) | About 3.9 pp (2024) | 2.5 | 2 | ≤ 1.5 pp | S7 Ensure Provincial Equity | LP2+LP4
+BIRD-011 | Budget execution rate (%) | Below 80% (2024) | 85 | 88 | 90% | P4 Accelerate Infrastructure Delivery | LP3
+BIRD-012 | Inter-agency coordination score (/10) | About 5.5/10 (2024) | 6.5 | 7.5 | 8/10 | P5 Synchronize BMOA Programs | LP3
+BIRD-013 | JMC No. 2026-01 implementation (%) | 0% (2025) | 36 | 60 | 100% | P6 Activate Green Economy Programs | LP5+LP3
+BIRD-014 | Climate-risk screening of major projects (%) | 0% (2024) | 60 | 85 | 100% | P7 Ensure Climate Resilience | LP5+LP2
+BIRD-015 | Halal certification processing time (days ↓) | Up to 60 days (2024) | 40 | 30 | ≤ 21 days | P3 Strengthen Halal Certification | LP1+LP3
+BIRD-016 | Digital procurement and licensing adoption (%) | Below 30% (2024) | 70 | 90 | 100% | P1 Streamline Investment Facilitation | LP3
+BIRD-017 | Public financial disclosure compliance (%) | About 65% (2024) | 80 | 95 | 100% | P5 Synchronize BMOA Programs | LP3
+BIRD-018 | Functional literacy (ages 10–64) (%) | 64.7% (2024) | 68 | 72 | 75% | L5 Improve Functional Literacy | LP2+LP1
+BIRD-019 | Halal certification officers trained (no.) | Below 50 (2024) | 63.4 | 70 | 100 | L1 Build Halal Expertise | LP1
+BIRD-020 | Islamic finance professionals (no.) | Below 20 (2024) | 30 | 35 | 50 | L2 Develop Islamic Finance Professionals | LP4
+BIRD-021 | IPA staff certified or trained (%) | Below 50% (2024) | 63.3 | 70 | 80% | L3 Strengthen IPA Capacity | LP3
+BIRD-022 | BEGMP digital services launched (no.) | Below 5 (2024) | 11.7 | 15 | 20 | L4 Foster Digital Innovation | LP3
+BIRD-023 | LGU staff trained on carbon/PES (no.) | 0 (2024) | 80 | 120 | 200 | L6 Develop Green Economy Expertise | LP5
+BIRD-024 | TESDA training regulations for priority sectors (no.) | 0 (2024) | 3.3 | 5 | 15 | L7 Align TESDA with Industry | LP1+LP3
+BIRD-025 | Broadband connectivity (%) | Below 30% (2024) | 58 | 70 | 85% | L4 Foster Digital Innovation | LP2
+BIRD-026 | Household electrification (EC areas) (%) | 39.5% (2023) | 60.6 | 68.9 | 90% | L4 Foster Digital Innovation | LP2
+BIRD-027 | Government offices with broadband (%) | Below 40% (2024) | 70 | 90 | 100% | L4 Foster Digital Innovation | LP2+LP3
+BIRD-028 | Functional Negosyo Centers (no.) | About 60 (2024) | 80 | 90 | 100 | L3 Strengthen IPA Capacity | LP1+LP3
+BIRD-029 | Annual tourist arrivals (M) | Below 0.5M (2024) | 1 | 2 | 3M | L7 Align TESDA with Industry | LP1+LP2
+BIRD-030 | Halal export value (₱B) | Below ₱0.5B (2024) | 1.5 | 3 | ₱5B | F3 Expand Export Revenue | LP1+LP2
+BIRD-031 | Digitally enabled MSMEs (no.) | Below 1,000 (2024) | 2,500 | 3,500 | 5,000 | L4 Foster Digital Innovation | LP1+LP2
+BIRD-032 | Ecozone investment pipeline (₱B) | ₱1.35B (2024) | 1.6 | 1.8 | ₱2B | F1 Increase Investment Approvals | LP1+LP2
+BIRD-033 | Industrial locators operational (no.) | About 40 (2024) | 60 | 80 | 100 | L3 Strengthen IPA Capacity | LP1+LP2
+BIRD-034 | Digital customs clearance adoption (%) | Below 15% (2024) | 40 | 65 | 85% | P1 Streamline Investment Facilitation | LP2+LP3
+BIRD-035 | Certified halal hospitality facilities (no.) | About 20 (2024) | 50.1 | 99.9 | 200 | L1 Build Halal Expertise | LP1
+BIRD-036 | Islamic banking branches and outlets (no.) | About 15 (2024) | 40 | 70 | 100 | L2 Develop Islamic Finance Professionals | LP4
+BIRD-037 | MSME accounts with Shariah-compliant products (no.) | Below 5,000 (2024) | 19,985 | 35,015 | 50,000 | L2 Develop Islamic Finance Professionals | LP4
+BIRD-038 | Waqf-managed community enterprises (no.) | About 12 (2024) | 25 | 40 | 60 | L2 Develop Islamic Finance Professionals | LP4
+BIRD-039 | Climate-takaful products deployed (no.) | 0 (2024) | 2 | 5 | 10 | L2 Develop Islamic Finance Professionals | LP5+LP4
+BIRD-040 | Farmer and fisher cooperatives strengthened (no.) | About 300 (2024) | 400 | 450 | 500 | L7 Align TESDA with Industry | LP1+LP4
+BIRD-041 | NTFP enterprise revenue (₱M/yr) | ₱0 (2024) | 50 | 100 | ₱150M | F4 Activate Green Economy Revenue | LP5+LP1
+BIRD-042 | MSME participation in priority value chains (%) | Below 35% (2024) | 50 | 60 | 75% | F2 Grow Regional Economy | LP1
+BIRD-043 | Women in registered-firm employment (%) | About 42% (2024) | 48 | 50 | 50% | S6 Create Quality Employment | LP4+LP3
+BIRD-044 | Combatant reintegration rate (%) | About 62% (2024) | 80 | 95 | 95% | S6 Create Quality Employment | LP3+LP4
+BIRD-045 | Realized private investment (₱B/yr) | - | - | - | - | F1 Increase Investment Approvals | LP3+LP4
+BIRD-046 | Investment realization rate (%) | - | - | - | - | F1 Increase Investment Approvals | LP3
+BIRD-047 | Gross fixed capital formation to GRDP (%) | - | - | - | - | F2 Grow Regional Economy | LP2+LP3
+BIRD-048 | Historical rolling ICOR (gross proxy) | - | - | - | - | F2 Grow Regional Economy | LP2+LP3
+BIRD-049 | Scenario ICOR (planning parameter) | - | - | - | - | F2 Grow Regional Economy | LP2+LP3
+BIRD-050 | Manufacturing real GVA growth (%) | - | - | - | - | F2 Grow Regional Economy | LP1+LP2
+BIRD-051 | Agro-processing domestic value added (₱B) | - | - | - | - | F2 Grow Regional Economy | LP1
+BIRD-052 | Actual verified jobs created by supported investments (no.) | - | - | - | - | F1 Increase Investment Approvals | LP3+LP1
+BIRD-053 | Investment per verified job created (₱M/job) | - | - | - | - | F1 Increase Investment Approvals | LP3+LP4
+BIRD-054 | Export diversification index (HHI) | - | - | - | - | F3 Expand Export Revenue | LP1+LP2
+BIRD-055 | Private capital mobilization ratio | - | - | - | - | F1 Increase Investment Approvals | LP4+LP3
+BIRD-056 | Investor satisfaction score (/10) | - | - | - | - | S1 Enhance Investor Satisfaction | LP3
+BIRD-057 | Halal international accreditation status | - | - | - | - | P3 Strengthen Halal Certification | LP1
+BIRD-058 | Priority value-chain functional readiness (%) | - | - | - | - | F2 Grow Regional Economy | LP1+LP2
+
+▌THE TEN ACTIONS OF 2026: action | due | budget | lead | priority | leverage point
+1. BHB Operationalisation & OIC/SMIIC Alignment | Q2 2026 | ₱200M | BHB / MTIT | critical | LP1
+2. Bangsamoro Forestry Code Enactment & JMC 2026-01 Signing | Q2 2026 | ₱50M | MENRE / Parliament | critical | LP5
+3. BEGMP Digital Rollout & 1-Day Business Registration | Q3 2026 | ₱150M | BPDA / MICT | high | LP3
+4. Bangsamoro Halal Park Groundbreaking (Matanog, Maguindanao del Norte) | Q4 2026 | ₱500M | BOI-MTIT | critical | LP2
+5. ZBIP Construction Commencement & Solar Mini-Grid Deployment | Q2 2026 (commence) | ₱6,670M | DOE / MPW | critical | LP2
+6. Al-Amanah Islamic Bank Expansion & Islamic Finance Literacy Program | Q4 2026 | ₱300M | MFBM / Al-Amanah | high | LP4
+7. BIMP-EAGA Investment Mission & Halal Tourism Circuit Launch | Q3 2026 | ₱200M | MTIT-BTI | high | LP1 + LP3
+8. Integrated Agro-Industrial Corridor Development & Post-Harvest Facilities | Q4 2026 | ₱800M | MAFAR / SPDA | high | LP1 + LP5
+9. TESDA-Industry Alignment Program & BHB Halal Officer Training | Q3 2026 | ₱250M | TESDA / MOLE | high | LP2
+10. BIF-Net Secretariat & MEL Dashboard Deployment | Q3 2026 | ₱80M | BOI-MTIT | high | LP3
+`;
+// GENERATED by scripts/kb/build.py: end
 
 function planContext(plan: Record<string, unknown> | null | undefined): string {
   if (!plan) return 'No active plan loaded — using general BIRD 2026-2035 knowledge.';
@@ -240,35 +303,44 @@ function buildConfig(
   plan: Record<string, unknown> | null | undefined,
 ) {
   data = data ?? {};
-  const ctx = `${BIRD_CONTEXT}\n\n${planContext(plan)}`;
+  const ctx = `${BIRD_CONTEXT}\n${BIRD_DATA}\n${planContext(plan)}`;
 
   switch (action) {
     // ── Conversational chat ────────────────────────────────────────────────
     case 'chat': {
-      const history = sArr<{role: string; content: string}>(data.messages, 20)
-        .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-        .map((m) => ({ role: m.role, content: sStr(m.content, 4000) }));
-      const latest  = sStr(data.message, 4000);
-      const view    = sStr(data.activeView, 80);
-      // Allow client-injected system context override for richer prompts
-      const clientCtx = sStr((data as any).systemContext ?? '', 3000);
+      const history = sArr<{role: string; content: string}>(data.messages, 12)
+        .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+        .map((m) => ({ role: m.role, content: sStr(m.content, 2000) }));
+      while (history.length && history[0].role === 'assistant') history.shift(); // a chat starts with the reader
+      const latest = sStr(data.message, 1000);
+      if (!latest) return { _error: 'Missing required field: data.message' };
 
+      const place = data.app === 'platform'
+        ? 'the BIRD 2026-2035 strategic planning platform'
+        : 'the BIRD 2026-2035 Validation Survey, where people check whether the roadmap makes sense to them';
+      // The instructions are fixed here. Nothing the browser sends can replace them.
       const sysContent = [
-        `You are "BIRD AI", the embedded strategy consultant inside the BIRD 2026-2035 Strat Planner platform.`,
-        clientCtx || ctx,
-        view ? `The user is currently on the "${view}" workspace — tailor examples to that context.` : '',
-        `RESPONSE RULES:`,
-        `• Be concise: short paragraphs + tight bullets; max ~250 words unless the user asks for depth.`,
-        `• Be concrete: connect advice to a specific KPI, leverage point (LP1-LP5), archetype, or phase.`,
-        `• Be actionable: if asked to draft SWOT/strategies/objectives/KPIs/PAPs, give ready-to-use phrasing.`,
-        `• If you lack a specific figure, say so — never invent data.`,
-        `• Plain text only — no markdown headers, no code blocks in conversational mode.`,
-        `• Islamic values: respect moral governance, khalifa stewardship, and halal integrity.`,
-      ].filter(Boolean).join('\n');
+        `You are the BIRD Assistant, the friendly guide inside ${place}.`,
+        `The question reached you because the BIRD data on the page had no ready answer.`,
+        ctx,
+        `HOW TO ANSWER`,
+        `• Use simple, everyday words and short sentences. Explain any technical term or abbreviation the first time.`,
+        `• Answer the question first, in one or two sentences. Then add at most four short bullets if they help. Stay under 150 words unless asked for more.`,
+        `• If this is the first message, or the reader greets you, begin with "As-salamu alaykum." Do not repeat it later.`,
+        `• Answer in the reader's language if they write in Filipino or another language you know well.`,
+        `• Use a figure only when it appears above, and say whether it is a result or a target. If the information is not above, say so plainly and suggest the contact page: https://bird2026-2035.mtit-barmm.com/contact.html`,
+        `• General background knowledge is fine when you label it as general information, not BIRD data.`,
+        `• Do not give personal financial, legal or religious rulings, and never promise returns. Mention the main risk when someone asks about investing.`,
+        `• If the question has nothing to do with BIRD, BARMM, investment or this survey, say kindly that you can only help with those, and offer a question you can answer.`,
+        `• Do not ask for names, contact details or other personal information.`,
+        `• End with one short question the reader could ask next.`,
+        `• Formatting: plain text, "• " for bullets and **bold** for a few key words. No headings, tables or code.`,
+      ].join('\n');
 
-      const messages = [{ role: 'system', content: sysContent }, ...history];
-      if (latest) messages.push({ role: 'user', content: latest });
-      return { messages, temperature: 0.65, maxTokens: 1600, expectJson: false };
+      return {
+        messages: [{ role: 'system', content: sysContent }, ...history, { role: 'user', content: latest }],
+        maxTokens: 1200, expectJson: false,
+      };
     }
 
     // ── SWOT Generation ────────────────────────────────────────────────────
@@ -284,7 +356,7 @@ function buildConfig(
             content: `Organization: ${sStr(data.organization, 300) || 'BOI-MTIT, BARMM'}\nSector: ${sStr(data.industry, 300) || 'Trade, Investments & Tourism'}\nStrategic Intent: ${sStr(data.strategicIntent, 1200)}\nContext: ${sStr(data.context, 2000)}`,
           },
         ],
-        temperature: 0.6, maxTokens: 5000, expectJson: true,
+        maxTokens: 5000, expectJson: true,
       };
 
     // ── TOWS Strategy Matrix ────────────────────────────────────────────────
@@ -304,7 +376,7 @@ function buildConfig(
             content: `Strategic Intent: ${sStr(data.strategicIntent, 1200)}\nSTRENGTHS:\n${fmt(sArr(data.strengths))}\nWEAKNESSES:\n${fmt(sArr(data.weaknesses))}\nOPPORTUNITIES:\n${fmt(sArr(data.opportunities))}\nTHREATS:\n${fmt(sArr(data.threats))}`,
           },
         ],
-        temperature: 0.6, maxTokens: 6000, expectJson: true,
+        maxTokens: 6000, expectJson: true,
       };
     }
 
@@ -321,7 +393,7 @@ function buildConfig(
             content: `BSC Perspective: ${sStr(data.perspective, 100)}\nObjective: ${sStr(data.objective, 600)}\nContext: ${sStr(data.context, 600)}`,
           },
         ],
-        temperature: 0.6, maxTokens: 4000, expectJson: true,
+        maxTokens: 4000, expectJson: true,
       };
 
     // ── BSC Objectives ────────────────────────────────────────────────────
@@ -337,7 +409,7 @@ function buildConfig(
             content: `Target Perspective: ${sStr(data.perspective, 100) || 'All'}\nStrategic Intent: ${sStr(data.planStrategicIntent ?? (data.goal as string), 1200)}\nSWOT Summary: ${JSON.stringify(data.swotSummary ?? 'None')}\nSelected Strategies: ${JSON.stringify(data.selectedStrategies ?? 'None')}`,
           },
         ],
-        temperature: 0.6, maxTokens: 4500, expectJson: true,
+        maxTokens: 4500, expectJson: true,
       };
 
     // ── PAPs Architecture ─────────────────────────────────────────────────
@@ -353,7 +425,7 @@ function buildConfig(
             content: `Objectives:\n${JSON.stringify(sArr(data.objectives, 6))}\nHorizon: ${sStr(data.timeHorizon, 100) || '2026-2035'}`,
           },
         ],
-        temperature: 0.6, maxTokens: 5000, expectJson: true,
+        maxTokens: 5000, expectJson: true,
       };
 
     // ── MEL Insights ──────────────────────────────────────────────────────
@@ -369,7 +441,7 @@ function buildConfig(
             content: `Performance Data:\n${JSON.stringify(data.performanceData ?? {})}`,
           },
         ],
-        temperature: 0.6, maxTokens: 4500, expectJson: true,
+        maxTokens: 4500, expectJson: true,
       };
 
     // ── Investment Trend Analysis ─────────────────────────────────────────
@@ -385,7 +457,7 @@ function buildConfig(
             content: `Sector: ${sStr(data.sector, 300) || 'Halal & Agribusiness'}\nRegion: ${sStr(data.region, 300) || 'BARMM / BIMP-EAGA'}\nTimeframe: ${sStr(data.timeframe, 200) || '2026-2035'}`,
           },
         ],
-        temperature: 0.7, maxTokens: 4500, expectJson: false,
+        maxTokens: 4500, expectJson: false,
       };
 
     // ── Systems Archetype Detection ───────────────────────────────────────
@@ -401,7 +473,7 @@ function buildConfig(
             content: `Current Situation Metrics:\n${JSON.stringify(data.currentStatus ?? {})}`,
           },
         ],
-        temperature: 0.6, maxTokens: 4500, expectJson: true,
+        maxTokens: 4500, expectJson: true,
       };
 
     // ── Causal Loop Diagram Builder ───────────────────────────────────────
@@ -417,7 +489,7 @@ function buildConfig(
             content: `SWOT:\n${JSON.stringify(data.swot ?? {})}\nObjectives:\n${JSON.stringify(data.objectives ?? [])}`,
           },
         ],
-        temperature: 0.6, maxTokens: 5000, expectJson: true,
+        maxTokens: 5000, expectJson: true,
       };
 
     // ── Action Recommendations ────────────────────────────────────────────
@@ -433,7 +505,7 @@ function buildConfig(
             content: `Insights:\n${JSON.stringify(data.insights ?? {})}\nPriority Focus: ${sStr(data.priorityFocus, 400)}`,
           },
         ],
-        temperature: 0.6, maxTokens: 5000, expectJson: true,
+        maxTokens: 5000, expectJson: true,
       };
 
     // ── CLD Loop Analysis ────────────────────────────────────────────────
@@ -452,7 +524,7 @@ function buildConfig(
             content: `NODES:\n${JSON.stringify(nodes)}\nLINKS:\n${JSON.stringify(links)}`,
           },
         ],
-        temperature: 0.55, maxTokens: 5000, expectJson: true,
+        maxTokens: 5000, expectJson: true,
       };
     }
 
@@ -517,10 +589,34 @@ Deno.serve(async (req: Request) => {
   try {
     const body: Record<string, unknown> = await req.json().catch(() => ({}));
     const action = typeof body.action === 'string' ? body.action : '';
-    const planId  = typeof body.planId === 'string' ? body.planId : null;
 
     if (!action) return errorResponse('Missing required field: action', 400);
     if (!VALID_ACTIONS.has(action)) return errorResponse(`Invalid action: "${action}"`, 400);
+
+    // ── Rate limiting ───────────────────────────────────────────────────────
+    const forwardedFor = req.headers.get('x-forwarded-for');
+    const clientIp = forwardedFor ? forwardedFor.split(',')[0].trim() : 'unknown';
+    const ipHash = await hashIp(clientIp);
+
+    const { error: logError } = await supabase
+      .from('ai_assistant_rate_limit_log')
+      .insert({ ip_hash: ipHash, action });
+    if (logError) {
+      console.error('BIRD Assistant: rate-limit log insert failed (failing open):', logError.message);
+    }
+
+    const windowStart = new Date(Date.now() - RATE_LIMIT_WINDOW_MINUTES * 60 * 1000).toISOString();
+    const { count: recentCount, error: rateLimitError } = await supabase
+      .from('ai_assistant_rate_limit_log')
+      .select('id', { count: 'exact', head: true })
+      .eq('ip_hash', ipHash)
+      .gte('created_at', windowStart);
+
+    if (rateLimitError) {
+      console.error('BIRD Assistant: rate limit check error (failing open):', rateLimitError.message);
+    } else if ((recentCount ?? 0) > RATE_LIMIT_MAX_CALLS) {
+      return errorResponse('Too many AI requests from this network. Please wait a while and try again.', 429);
+    }
 
     // ── Platform info (no AI call needed) ──────────────────────────────────
     if (action === 'get_platform_info') {
@@ -535,23 +631,22 @@ Deno.serve(async (req: Request) => {
           features: {
             strategic_planning: ['SWOT Analysis', 'TOWS Strategy Matrix', 'Balanced Scorecard', 'PAPs Management', 'MEL Dashboard'],
             systems_thinking: ['Causal Loop Diagram Builder', 'Meadows Leverage Points (LP1-LP5)', 'System Archetypes Library (7 archetypes)', 'TOWS × Systems Integration'],
-            ai_assistant: 'BIRD AI — BARMM investment, strategy & systems-thinking consultant (Claude)',
+            ai_assistant: 'BIRD Assistant — answers from the BIRD data first, with this online service for the rest (Claude)',
             export_options: ['PDF', 'Word Document', 'Excel Spreadsheet'],
-            implementation: 'Three-phase: Foundation (2026-28), Acceleration (2029-32), Consolidation (2033-35)',
+            implementation: 'Three-phase: Foundation Building (2026-28), Acceleration (2029-31), Consolidation and Global Integration (2032-35)',
           },
           key_metrics: {
             total_budget: '₱120-160B',
             grdp_target: '₱550B+ by 2035',
-            poverty_target: '<20% by 2035',
+            poverty_target: 'Below 8% of families by 2035 (12.8% in 2025)',
             halal_firms_target: '5,000+ certified MSMEs by 2035',
           },
         },
       });
     }
 
-    // ── Resolve plan (from body or Supabase) ───────────────────────────────
-    let plan = (body.plan as Record<string, unknown> | null | undefined);
-    if (planId && !plan) plan = await fetchPlanFromDB(planId);
+    // ── Plan summary sent by the caller, if any ────────────────────────────
+    const plan = body.plan as Record<string, unknown> | null | undefined;
 
     // ── Build prompt config ────────────────────────────────────────────────
     const config = buildConfig(action, (body.data as Record<string, unknown>) ?? {}, plan);
@@ -562,7 +657,7 @@ Deno.serve(async (req: Request) => {
     const anthropicApiKey = Deno.env.get('ANTHROPIC_API_KEY') ??
                              Deno.env.get('ANTHROPIC_BIRD_2026_2035_PROJECT_API_KEY');
     if (!anthropicApiKey) {
-      console.error('BIRD AI: Anthropic API key not configured. Set ANTHROPIC_API_KEY in Supabase Secrets.');
+      console.error('BIRD Assistant: Anthropic API key not configured. Set ANTHROPIC_API_KEY in Supabase Secrets.');
       return errorResponse('AI service not configured. Contact the platform administrator.', 503);
     }
 
@@ -594,7 +689,9 @@ Deno.serve(async (req: Request) => {
       max_tokens: (config as any).maxTokens ?? 2048, // required by Anthropic, unlike OpenAI
       system: finalSystem,
       messages: conversationMessages,
-      temperature: (config as any).temperature,
+      // Replies are short and grounded in the text above, so extended thinking is off.
+      // Sonnet 5 rejects temperature, top_p and top_k.
+      thinking: { type: 'disabled' },
     };
 
     const controller = new AbortController();
@@ -634,6 +731,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const result = await aiRes.json();
+    if (result?.stop_reason === 'refusal') return errorResponse('The BIRD Assistant cannot help with that question.', 422);
     // Anthropic returns `content` as an array of blocks (usually one text
     // block for a plain-text or JSON reply) — not OpenAI's
     // choices[0].message.content string.
@@ -646,13 +744,10 @@ Deno.serve(async (req: Request) => {
     let parsed = parseAI(content, expectJson);
     if (action === 'generate_swot') parsed = postProcessSwot(parsed);
 
-    // ── Log interaction (non-blocking) ─────────────────────────────────────
-    logAIInteraction(planId, action, body.data, parsed).catch(() => {});
-
     return jsonResponse({ success: true, data: parsed });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
-    console.error('BIRD AI unhandled error:', msg);
+    console.error('BIRD Assistant unhandled error:', msg);
     return errorResponse(msg || 'Internal server error.', 500);
   }
 });

@@ -5,7 +5,9 @@
  *   facts     canonical figures from docs/DATA_REGISTER.md
  *   passages  the report, the provincial outlooks and the other public pages
  *   data      structured records: KPI registry, sites, provinces, actions, phases,
- *             loops, archetypes, clusters, objectives and roadmap arithmetic
+ *             loops, archetypes, clusters, objectives and roadmap arithmetic, where every
+ *             table and figure is, and the slides' notes on how to read each chart
+ *   figures   number tiles and texts of the other public pages, used to trace a figure
  *
  * Search is offline and deterministic: BM25 over passages, extractive answers, and
  * a link to the exact section so every answer can be checked against its source.
@@ -43,7 +45,40 @@ export interface KpiRecord {
   lead?: string;
   /** Latest published reading, or a proxy, for KPIs without a target. */
   reading?: { values: Record<string, number>; proxy: boolean; source: string };
+  type?: string;
+  /** Dashboards that show it: Executive, BEIE, Investment Economics. */
+  views?: string[];
+  baseline?: number;
+  baselineYear?: string;
+  target?: number;
+  /** The baseline is an upper limit ("Below ₱10B") or an estimate ("About 500"). */
+  start?: 'limit' | 'estimate';
+  /** The main mapped site, one of `sites`. */
+  primary?: string;
+  /** Economic activity it is linked to in the location file. */
+  activity?: string;
+  /** What to keep in mind when reading it (docs/data/bird-kpi-guide.json). */
+  watch?: string;
 }
+/** A table, figure, chart or dashboard that readers can open. */
+export interface Exhibit {
+  kind: 'table' | 'figure' | 'chart' | 'dashboard';
+  /** Number inside its chapter. Absent on the public pages. */
+  num?: number;
+  doc: string;
+  title: string;
+  href: string;
+  kpis: string[];
+  /** Its number in the integrated report, which counts across chapters. */
+  full?: number;
+  fullHref?: string;
+  note?: string;
+  alt?: string;
+  cols?: string[];
+  rows?: string[];
+}
+/** One "How to read this slide" note. */
+export interface ReadingNote { slide: number; title: string; topic: string; text: string; href: string }
 export interface ProvinceRecord {
   gdp2023?: string;
   mix?: string;
@@ -51,12 +86,19 @@ export interface ProvinceRecord {
   poverty2023?: number;
   poverty2025?: number;
   population?: string;
+  /** What the province's own dashboard shows beside a regional KPI. */
+  kpis?: Record<string, { value?: string; note?: string; focus?: string; source?: string; url?: string }>;
 }
 export interface BirdData {
   kpis: KpiRecord[];
-  sites: { id: string; name: string; province: string; category: string; lat: number; lon: number }[];
+  views: { id: string; label: string; title: string }[];
+  scenarioIcor: { low: number; high: number; source: string };
+  exhibits: Exhibit[];
+  notes: ReadingNote[];
+  sites: { id: string; name: string; province: string; category: string; lat: number; lon: number; town?: string }[];
   leveragePointNames: Record<string, string>;
   provinces: Record<string, ProvinceRecord>;
+  towns: { name: string; province: string }[];
   masterplan: { sector: string; name: string; place: string; status: string }[];
   actions: {
     id: number; objective: string; lp: string; cluster: string; action: string; actionDesc: string;
@@ -81,7 +123,7 @@ export interface BirdData {
     shortfallAtTrend: number; deltaGRDP: number; reportICOR: string;
   };
 }
-export interface Corpus { version: number; facts: CorpusEntry[]; passages: CorpusEntry[]; data: BirdData }
+export interface Corpus { version: number; facts: CorpusEntry[]; passages: CorpusEntry[]; figures: CorpusEntry[]; data: BirdData }
 
 // ─── Text processing ────────────────────────────────────────────────────────
 const STOP = new Set((

@@ -7,10 +7,12 @@
  *      question before them.
  *   3. SWOT score calculations, with the exact formulas in formulas.ts.
  *   4. The reader's own plan (platform) or the survey itself (validation survey).
- *   5. Exact look-ups in the structured data: KPIs, objectives, provinces, sites,
+ *   5. Reading and locating the data: what a KPI means, where a table or figure is, and
+ *      any KPI asked for any place (dataGuide.ts and kpiPlaces.ts).
+ *   6. Exact look-ups in the structured data: KPIs, objectives, provinces, sites,
  *      actions, phases, loops, archetypes, clusters, leverage points, roadmap maths.
- *   6. Search of the BIRD report, data register, outlooks and public pages.
- *   7. An honest "I could not find that", with questions that do have answers.
+ *   7. Search of the BIRD report, data register, outlooks and public pages.
+ *   8. An honest "I could not find that", with questions that do have answers.
  *
  * Nothing here calls an outside service and nothing is invented: every figure comes
  * from src/data/bird/corpus.json (built by scripts/kb/build.py), and every answer
@@ -27,6 +29,10 @@ import {
   answerFromCorpus, loadCorpus, tokens,
   type BirdData, type Corpus, type KpiRecord,
 } from './birdCorpus';
+import {
+  KPI_LINK, KPI_NAMES, YEARS, joinAnd, kpiIn, kpiValue, list, lower, phrase, plainName, yearsIn,
+} from './birdKpis';
+import { dataGuide, pageStarters } from './dataGuide';
 
 // ─── Public contract ─────────────────────────────────────────────────────────
 export type AssistantApp = 'platform' | 'survey';
@@ -39,6 +45,8 @@ export interface AssistantContext {
   /** Earlier turns, oldest first, without the current question. */
   history?: ChatTurn[];
   app?: AssistantApp;
+  /** Path of the public page the reader is on, such as /report/Chapter4.html. */
+  page?: string;
 }
 export interface AssistantReply {
   text: string;
@@ -114,23 +122,15 @@ const STARTERS: Record<string, string[]> = {
 };
 
 /** Questions to show before the reader has asked anything. */
-export function starterPrompts(activeView = 'default', app: AssistantApp = 'platform'): string[] {
+export function starterPrompts(activeView = 'default', app: AssistantApp = 'platform', page?: string): string[] {
+  const own = pageStarters(page);
+  if (own) return own;
   if (app === 'survey') return STARTERS.survey;
   return STARTERS[activeView] ?? STARTERS.default;
 }
 
 // ─── Small helpers ───────────────────────────────────────────────────────────
 const REPLY = (text: string, prompts: string[] = []): AssistantReply => ({ text, prompts, found: true });
-const list = (items: string[]) => items.map((i) => `• ${i}`).join('\n');
-const joinAnd = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-const PROPER = /^(?:Islamic|Shariah|Bangsamoro|Muslim|Mindanao|Negosyo|Basilan|Lanao|Maguindanao|Tawi|Cotabato|Marawi|Lamitan|Bongao|Al-|Agus|Polloc|Takaful|Waqf|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|I$)/;
-const lowerWord = (w: string) => (PROPER.test(w) || /^[^a-z]*[A-Z][^\s]*[A-Z\d]/.test(w) ? w : w.charAt(0).toLowerCase() + w.slice(1));
-/** Lower-case the first word, unless it is a name or an abbreviation. */
-const lower = (s: string) => s.replace(/^\S+/, lowerWord);
-/** Lower-case a whole title, for use inside a sentence. */
-const phrase = (s: string) => s.replace(/[^\s/]+/g, lowerWord);
-const YEARS = /\b20(?:2[4-9]|3[0-5])\b/g;
-const yearsIn = (s: string) => [...new Set(s.match(YEARS) ?? [])];
 
 const PROVINCES: [RegExp, string, string][] = [
   [/\bbasilan\b|\blamitan\b/i, 'Basilan', '/basilan-outlook.html'],
@@ -533,68 +533,7 @@ function guide(q: string, app: AssistantApp): AssistantReply | null {
 }
 
 // ─── 5. Exact look-ups ───────────────────────────────────────────────────────
-const KPI_LINK = '[KPI registry](/kpi.html#bird-kpi-registry)';
 const MEASURE = /\b(?:targets?|baselines?|goals?|how (?:much|many|high|low|far|big|fast)|rates?|figures?|numbers?|percent(?:age)?|levels?|values?|kpis?|indicators?|current(?:ly)?|now|today|latest|status|incidence|by 20\d\d|in 20\d\d|20\d\d|measured?|formula|what does .* mean)\b|%/i;
-
-/** Everyday names for each KPI, most specific first. */
-const KPI_NAMES: [RegExp, string][] = [
-  [/realized (?:private )?investment|realised|actually (?:spent|invested)/i, 'BIRD-045'],
-  [/realiz?s?ation rate/i, 'BIRD-046'],
-  [/capital formation|gfcf/i, 'BIRD-047'],
-  [/(?:scenario|planning) icor/i, 'BIRD-049'], [/\bicor\b|capital[- ]output/i, 'BIRD-048'],
-  [/manufacturing (?:real )?(?:gva|growth|output)/i, 'BIRD-050'],
-  [/agro-?processing/i, 'BIRD-051'],
-  [/verified jobs/i, 'BIRD-052'], [/(?:cost|investment) per (?:verified )?job/i, 'BIRD-053'],
-  [/diversif/i, 'BIRD-054'], [/private capital mobili/i, 'BIRD-055'], [/investor satisfaction/i, 'BIRD-056'],
-  [/accreditation/i, 'BIRD-057'], [/functional readiness/i, 'BIRD-058'],
-  [/halal[- ]certified (?:hospitality|hotels?|tourism)|halal hospitality/i, 'BIRD-035'],
-  [/halal export/i, 'BIRD-030'],
-  [/certif\w* (?:processing )?(?:time|days)|(?:time|days|long) .*halal cert/i, 'BIRD-015'],
-  [/(?:halal )?certification officers|halal officers|halal auditors/i, 'BIRD-019'],
-  [/halal[- ]certified|certified (?:msmes?|firms?|businesses|enterprises)|halal msmes?/i, 'BIRD-008'],
-  [/islamic (?:bank(?:ing|s)?|finance) (?:branch|outlet)\w*/i, 'BIRD-036'],
-  [/islamic finance professionals?/i, 'BIRD-020'],
-  [/shariah[- ]compliant (?:products?|accounts?)|msme accounts/i, 'BIRD-037'],
-  [/islamic bank\w*|islamic finance assets/i, 'BIRD-004'],
-  [/financial inclusion|bank accounts?/i, 'BIRD-009'],
-  [/carbon|green (?:economy )?revenue|\bpes\b/i, 'BIRD-005'],
-  [/takaful/i, 'BIRD-039'], [/waqf/i, 'BIRD-038'],
-  [/approvals?\b|approved investments?|investment (?:target|goal)s?/i, 'BIRD-002'],
-  [/exports?\b/i, 'BIRD-003'],
-  [/poverty|poor families/i, 'BIRD-006'],
-  [/women/i, 'BIRD-043'], [/combatants?|reintegrat/i, 'BIRD-044'],
-  [/\bjobs?\b|employment/i, 'BIRD-007'],
-  [/dispar|growth gap between provinces/i, 'BIRD-010'],
-  [/budget execution/i, 'BIRD-011'], [/coordination score/i, 'BIRD-012'], [/\bjmc\b/i, 'BIRD-013'],
-  [/climate[- ]risk screen/i, 'BIRD-014'], [/digital procurement|digital licens/i, 'BIRD-016'],
-  [/financial disclosure/i, 'BIRD-017'], [/functional literacy|\bliteracy/i, 'BIRD-018'],
-  [/ipa staff|investment promotion staff/i, 'BIRD-021'], [/digital services/i, 'BIRD-022'],
-  [/lgu staff/i, 'BIRD-023'], [/training regulations?/i, 'BIRD-024'],
-  [/government offices/i, 'BIRD-027'], [/broadband|internet|connectivity rate/i, 'BIRD-025'],
-  [/electrif\w*|electricity|households? with power/i, 'BIRD-026'],
-  [/negosyo/i, 'BIRD-028'], [/touris(?:t|m)(?: arrivals?|s)?/i, 'BIRD-029'],
-  [/digital(?:ly enabled)? msmes?/i, 'BIRD-031'], [/ecozone (?:investment )?pipeline/i, 'BIRD-032'],
-  [/locators?/i, 'BIRD-033'], [/customs/i, 'BIRD-034'], [/cooperatives?/i, 'BIRD-040'],
-  [/ntfp|non-timber/i, 'BIRD-041'], [/value chains?/i, 'BIRD-042'],
-  [/\bgrdp\b|\bgdp\b|regional (?:economy|output)|size of (?:the )?economy|economy (?:size|target)/i, 'BIRD-001'],
-];
-
-const plainName = (k: KpiRecord) => k.name
-  .replace(/\s*\((?:[^)]*(?:₱|%|no\.|pp|days|\/10|M\b|5 provinces)[^)]*)\)\s*$/i, '')
-  .replace(/^GRDP, five provinces$/, 'The regional economy (GRDP)')
-  .trim();
-
-function kpiValue(v: number, unit: string): string {
-  const tidy = (x: number, dp: number) => (Math.round(x * 10 ** dp) / 10 ** dp).toLocaleString('en-US');
-  if (/^₱B/.test(unit)) return `₱${tidy(v, v >= 100 ? 0 : 1)}B`;
-  if (/^₱M/.test(unit)) return `₱${tidy(v, 0)}M`;
-  if (unit === '%') return `${tidy(v, v % 1 > 0.1 && v % 1 < 0.9 ? 1 : 0)}%`;
-  if (unit === 'percentage points') return `${tidy(v, 1)} percentage points`;
-  if (unit === 'score /10') return `${tidy(v, 1)} out of 10`;
-  if (unit === 'days') return `${tidy(v, 0)} days`;
-  if (/^million/.test(unit)) return `${tidy(v, 1)} million`;
-  return v >= 1000 ? (Math.round(v / 100) * 100).toLocaleString('en-US') : tidy(v, 0);
-}
 
 const LP_TEXT = (d: BirdData, ids: string[]) => ids.map((l) => `${l} (${phrase(d.leveragePointNames[l] ?? '')})`).join(' and ');
 
@@ -678,7 +617,7 @@ function scorecard(d: BirdData, q: string, factText: (t: string) => string): Ass
     '**Stakeholder:** what people, businesses and investors gain',
     '**Financial:** the economic results that follow',
   ])}\n\nTheir weights: ${factText('BSC causal weights')}. Together they hold ${d.objectives.length} objectives.\n\nSource: [Report, Chapter 5](/report/Chapter5.html)`,
-  ['What are the Financial objectives?', 'What are the Learning and Growth objectives?', 'Explain objective F1']);
+  ['What does the performance dashboard show?', 'What are the Financial objectives?', 'What are the Learning and Growth objectives?']);
 }
 
 function clusterAnswer(d: BirdData, q: string): AssistantReply | null {
@@ -946,6 +885,13 @@ function siteAnswer(d: BirdData, q: string): AssistantReply | null {
     return REPLY(`BIRD maps these ${kind[2]}${place.length ? ` in ${place[0][1]}` : ''}:\n\n${list(rows.map((s) => `**${s.name}** (${s.place}): ${lower(s.status)}`))}\n\nPlanned sites still need feasibility studies and approvals. Source: [Territorial map](/bird-territorial-orchestration.html)`,
       ['What are the investment opportunities in Basilan?', 'Which tourism sites are planned?', 'Which economic zones are planned?'].filter((x) => !kind[0].test(x)));
   }
+  if (kind && place.length === 1 && /\b(?:which|what|list|any)\b/i.test(q)) {
+    const here = d.masterplan.filter((s) => s.place.includes(place[0][1])).slice(0, 6);
+    if (here.length) {
+      return REPLY(`BIRD does not map any ${kind[2]} in ${place[0][1]}. These are the sites it maps there:\n\n${list(here.map((s) => `**${s.name}** (${s.place}): ${lower(s.status)}`))}\n\nPlanned sites still need feasibility studies and approvals. Source: [Territorial map](/bird-territorial-orchestration.html)`,
+        [`What are the investment opportunities in ${place[0][1]}?`, `Which KPIs are linked to ${place[0][1]}?`, 'Which economic zones are planned?']);
+    }
+  }
   if (!place.length && /\b(?:sites?|locations?|mapped)\b/i.test(q) && !kind) {
     return REPLY(`BIRD tracks its KPIs at ${d.sites.length} mapped sites:\n\n${list(Object.entries(d.sites.reduce<Record<string, string[]>>((m, s) => ({ ...m, [s.province]: [...(m[s.province] ?? []), s.name] }), {})).map(([p, s]) => `**${p}:** ${joinAnd(s)}`))}\n\nThese are planning locations, not approved projects. Source: [Territorial map](/bird-territorial-orchestration.html)`,
       ['Which economic zones are planned?', 'Which tourism sites are planned?', 'What are the investment opportunities in Tawi-Tawi?']);
@@ -1203,7 +1149,7 @@ function lookUp(corpus: Corpus, q: string): AssistantReply | null {
   return topicAnswer(d, q) ?? (why ? null : clusterAnswer(d, q));
 }
 
-// ─── 6 and 7. Search, then an honest answer ──────────────────────────────────
+// ─── 7 and 8. Search, then an honest answer ──────────────────────────────────
 function relatedPrompts(q: string): string[] {
   const p = provincesIn(q)[0];
   const picks: [RegExp, string][] = [
@@ -1243,7 +1189,8 @@ async function answer(ctx: AssistantContext): Promise<AssistantReply> {
   }
 
   if (OFF_TOPIC.test(q)) return { text: NOT_FOUND, prompts: starterPrompts(ctx.activeView, app).slice(0, 3), found: false };
-  const direct = calculation(q) ?? guide(q, app) ?? (app === 'platform' ? planAnswer(q, ctx.plan) : null) ?? lookUp(corpus, q);
+  const direct = calculation(q) ?? guide(q, app) ?? (app === 'platform' ? planAnswer(q, ctx.plan) : null)
+    ?? (MONEY_ADVICE.test(q) ? null : dataGuide(corpus, q, ctx.page)) ?? lookUp(corpus, q);
   if (direct) return direct;
 
   const abbr = abbreviation(corpus, q);

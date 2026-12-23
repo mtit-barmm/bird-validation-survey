@@ -1,0 +1,16 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": {
+      "env": ["VITE_*"],
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "typecheck": {
+      "tags": ["ci"]
+    },
+    "lint": {
+      "tags": ["ci"]
+    }
+  }
+}

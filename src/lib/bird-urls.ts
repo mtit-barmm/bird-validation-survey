@@ -620,7 +620,7 @@ export const BIRD_SITES = {
   },
   dashboard: {
     title: "Strategic Dashboard",
-    url: "https://bird-dashboard.asilvainnovations.com",
+    url: "https://bird2026-2035.mtit-barmm.com/dashboard",
     description: "Public strategic dashboard with real-time KPIs, progress indicators, and transparent performance reporting.",
   },
   validationSurvey: {
